@@ -8,7 +8,7 @@ Compared with fluent-ffmpeg 2.1.3, the last version.
 
 ```json
 "dependencies": {
-  "fluent-ffmpeg": "npm:ffluent@^2.2.0"
+  "fluent-ffmpeg": "npm:ffluent@^2.3.0"
 }
 ```
 
@@ -25,7 +25,7 @@ npm can replace it everywhere in your project. Add this to `package.json`, next 
 
 ```json
 "overrides": {
-  "fluent-ffmpeg": "npm:ffluent@^2.2.0"
+  "fluent-ffmpeg": "npm:ffluent@^2.3.0"
 }
 ```
 

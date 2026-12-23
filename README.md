@@ -11,7 +11,7 @@ await ffmpeg('in.mp4').size('640x?').run({ to: 'out.mp4' });
 
 - **Same API.** All methods and aliases of fluent-ffmpeg 2.1.3 are there, and its own tests pass.
 - **Works with current ffmpeg.** With ffmpeg 9.1, fluent-ffmpeg 2.1.3 recognises none of the 585 filters and rejects
-  inputs such as `lavfi`. ffluent recognises them all.
+  inputs such as `lavfi`. ffluent recognises them all. It also replaces the `-vsync` option, which ffmpeg 9.1 no longer has.
 - **Promises and cancelling.** Wait for a command with `await`, stop it with an `AbortSignal`.
 - **Errors that say what went wrong**, not only `Conversion failed!`.
 - **Types included**, for both `import` and `require`.
@@ -22,7 +22,7 @@ await ffmpeg('in.mp4').size('640x?').run({ to: 'out.mp4' });
 Change one line in your `package.json`, and leave your code as it is:
 
 ```json
-"fluent-ffmpeg": "npm:ffluent@^2.2.0"
+"fluent-ffmpeg": "npm:ffluent@^2.3.0"
 ```
 
 The [switching guide](doc/switching.md) covers types, packages that use fluent-ffmpeg themselves, and the few
