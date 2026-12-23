@@ -336,8 +336,8 @@ export = function(proto: Command) {
         });
 
         if (flvmeta) {
-          self._getFlvtoolPath(function(err) {
-            cb(err);
+          self._getFlvtoolPath(function(err, flvtool) {
+            cb(err || (flvtool ? null : new Error('Cannot find flvmeta or flvtool2')));
           });
         } else {
           cb();
