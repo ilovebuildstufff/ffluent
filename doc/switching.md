@@ -46,6 +46,7 @@ Most projects will not notice these.
 | `flvmeta()` without flvmeta or flvtool2 installed | The program crashed after converting | The `error` event, before converting |
 | `clone()` of a command with an input stream | The clone treated the stream as a file | Works. Two commands still can't both read the whole stream |
 | The `podcast` preset | Fails with current ffmpeg versions | Works |
+| The `-vsync` option, which ffmpeg 9.1 no longer has | `Unrecognized option 'vsync'` | Replaced with `-fps_mode`, only when ffmpeg doesn't know `-vsync` |
 | Stopping ffmpeg on Windows when Chocolatey or Scoop installed it | Can leave ffmpeg running | Stops it |
 | Bundled into an ES module, for example with Rollup | `__dirname is not defined` | Works. esbuild also needs a [`require` banner](https://github.com/evanw/esbuild/issues/1921) for any CommonJS package that uses Node.js modules |
 

@@ -92,6 +92,8 @@ export interface Internals {
   _getFfprobePath(callback: Callback<string>): void;
   _getFlvtoolPath(callback: Callback<string>): void;
   _checkCapabilities(callback: DoneCallback): void;
+  _hasVsync(callback: Callback<boolean>): void;
+  _getArguments(fpsMode?: string): any[];
   _prepare(callback: Callback<string[]>, readMetadata?: boolean): void;
   _spawnFfmpeg(args: any[], endCB: SpawnEndCallback): void;
   _spawnFfmpeg(args: any[], options: FfmpegSpawnOptions, endCB: SpawnEndCallback): void;

@@ -28,7 +28,8 @@ var cache: {
   codecs?: Codecs;
   encoders?: Encoders;
   formats?: Formats;
-} = {};
+  vsync: Record<string, boolean>;
+} = { vsync: {} };
 
 export = function(proto: Command) {
   /**
@@ -512,6 +513,36 @@ export = function(proto: Command) {
       }
 
       callback(null!, cache.formats = parsers.parseFormats(stdoutRing.get()));
+    });
+  };
+
+
+  /**
+   * Check whether ffmpeg knows the -vsync option, which new versions replaced with -fps_mode
+   *
+   * @method FfmpegCommand#_hasVsync
+   * @param {Function} callback callback with signature (err, known)
+   * @private
+   */
+  proto._hasVsync = function(callback) {
+    var self = this;
+
+    self._getFfmpegPath(function(err, ffmpegPath) {
+      if (err || ffmpegPath in cache.vsync) {
+        return callback(err, cache.vsync[ffmpegPath]);
+      }
+
+      // Unknown options are an error, even when only asking for the version
+      self._spawnFfmpeg(['-vsync', '0', '-version'], { captureStdout: true, stdoutLines: 0 }, function(err, stdoutRing, stderrRing) {
+        var unknown = !!err && !!stderrRing && /Unrecognized option 'vsync'/.test(stderrRing.get());
+
+        if (!err || unknown) {
+          cache.vsync[ffmpegPath] = !unknown;
+        }
+
+        // After any other error, leave it to the command itself to fail
+        callback(null, !unknown);
+      });
     });
   };
 

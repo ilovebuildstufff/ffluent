@@ -33,6 +33,17 @@ function runFfprobe(command: Command) {
 }
 
 
+// Numbers were allowed for -vsync, but not for -fps_mode
+var fpsModes: Record<string, string> = { '-1': 'auto', '0': 'passthrough', '1': 'cfr', '2': 'vfr' };
+
+
+function withoutVsync(args: any[]) {
+  return args.filter(function(arg, i) {
+    return arg !== '-vsync' && args[i - 1] !== '-vsync';
+  });
+}
+
+
 function outputStreamError(err: Error) {
   var reportingErr: StreamError = new Error('Output stream error: ' + err.message);
   reportingErr.outputStreamError = err;
@@ -231,10 +242,13 @@ export = function(proto: Command) {
    * Build the argument list for an ffmpeg command
    *
    * @method FfmpegCommand#_getArguments
+   * @param {String} [fpsMode] use -fps_mode with this value for all outputs, instead of -vsync
    * @return argument list
    * @private
    */
-  proto._getArguments = function() {
+  proto._getArguments = function(fpsMode?: string) {
+    // -vsync could be anywhere and applied to all outputs, -fps_mode must be set for each of them
+    var clean = fpsMode ? withoutVsync : function(args: any[]) { return args; };
     var complexFilters = this._complexFilters.get();
 
     var fileOutput = this._outputs.some(function(output) {
@@ -248,13 +262,13 @@ export = function(proto: Command) {
 
           // For each input, add input options, then '-i <source>'
           return args.concat(
-            input.options.get(),
+            clean(input.options.get()),
             ['-i', source]
           );
         }, []),
 
         // Global options
-        this._global.get(),
+        clean(this._global.get()),
 
         // Overwrite if we have file outputs
         fileOutput ? ['-y'] : [],
@@ -282,7 +296,8 @@ export = function(proto: Command) {
             audioFilters.length ? ['-filter:a', audioFilters.join(',')] : [],
             output.video.get(),
             videoFilters.length ? ['-filter:v', videoFilters.join(',')] : [],
-            output.options.get(),
+            fpsMode ? ['-fps_mode', fpsMode] : [],
+            clean(output.options.get()),
             outputArg
           );
         }, [])
@@ -356,6 +371,23 @@ export = function(proto: Command) {
         }
 
         cb(null, args);
+      },
+
+      // Replace -vsync if ffmpeg does not know it any more
+      function(args, cb) {
+        var index = args.lastIndexOf('-vsync');
+        if (index === -1) {
+          return cb(null, args);
+        }
+
+        self._hasVsync(function(err, known) {
+          if (err || known) {
+            return cb(err, args);
+          }
+
+          var value = String(args[index + 1]);
+          cb(null, self._getArguments(fpsModes[value] || value));
+        });
       },
 
       // Add "-strict experimental" option where needed
