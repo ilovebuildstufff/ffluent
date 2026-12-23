@@ -46,7 +46,6 @@
     "test": "nyc mocha --require should --reporter spec",
     "coverage": "nyc report --reporter=lcov"
   },
-  "private": true,
   "types": "index.d.ts",
   "files": [
     "index.js",
