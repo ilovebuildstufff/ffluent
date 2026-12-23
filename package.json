@@ -1,6 +1,6 @@
 {
   "name": "ffluent",
-  "version": "2.1.3",
+  "version": "2.2.0",
   "description": "Drop-in replacement for fluent-ffmpeg that works with current ffmpeg versions",
   "keywords": [
     "ffmpeg"
