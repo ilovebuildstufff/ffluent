@@ -9,8 +9,6 @@ import ffmpeg from 'ffluent';
 await ffmpeg('in.mp4').size('640x?').run({ to: 'out.mp4' });
 ```
 
-> **Status:** not on npm yet. So far the tests have only been run on Windows, with ffmpeg 9.1 and Node.js 26.
-
 - **Same API.** All methods and aliases of fluent-ffmpeg 2.1.3 are there, and its own tests pass.
 - **Works with current ffmpeg.** With ffmpeg 9.1, fluent-ffmpeg 2.1.3 recognises none of the 585 filters and rejects
   inputs such as `lavfi`. ffluent recognises them all.
@@ -44,6 +42,9 @@ environment variables, or:
 ffmpeg.setFfmpegPath('/path/to/ffmpeg');
 ffmpeg.setFfprobePath('/path/to/ffprobe');
 ```
+
+The tests pass on Windows with ffmpeg 9.1 and Node.js 18 to 26. Mac, Linux and other ffmpeg versions are not fully tested
+yet, so please [report](.github/CONTRIBUTING.md#reporting-a-bug) anything that doesn't work.
 
 ## Running a command
 

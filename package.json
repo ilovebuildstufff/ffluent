@@ -1,10 +1,24 @@
 {
   "name": "ffluent",
   "version": "2.2.0",
-  "description": "Drop-in replacement for fluent-ffmpeg that works with current ffmpeg versions",
+  "description": "Drop-in replacement for fluent-ffmpeg that works with current ffmpeg versions, with promises and types",
   "keywords": [
-    "ffmpeg"
+    "ffmpeg",
+    "fluent-ffmpeg",
+    "ffprobe",
+    "video",
+    "audio",
+    "transcode",
+    "convert",
+    "thumbnail",
+    "typescript"
   ],
+  "homepage": "https://github.com/ilovebuildstufff/ffluent#readme",
+  "bugs": "https://github.com/ilovebuildstufff/ffluent/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ilovebuildstufff/ffluent.git"
+  },
   "author": "Stefan Schaermeli <schaermu@gmail.com>",
   "contributors": [
     {
