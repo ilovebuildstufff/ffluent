@@ -534,6 +534,8 @@ declare namespace Ffmpeg {
         callback: (err: any, data: FfprobeData) => void,
     ): void;
 }
+/** Lets the name of the function also be used as the type of a command */
+interface Ffmpeg extends Ffmpeg.FfmpegCommand {}
 declare function Ffmpeg(options?: Ffmpeg.FfmpegCommandOptions): Ffmpeg.FfmpegCommand;
 declare function Ffmpeg(input?: string | stream.Readable, options?: Ffmpeg.FfmpegCommandOptions): Ffmpeg.FfmpegCommand;
 

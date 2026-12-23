@@ -37,6 +37,12 @@ promises(new AbortController().signal);
 ffmpeg.ffprobe('in.mp4', (err, data) => data.streams[0].codec_type);
 ffmpeg.getAvailableFilters((err, filters) => filters.anull.multipleInputs === false);
 
+// Without @types/fluent-ffmpeg everything was 'any', so projects also use the function's name as a type
+function create(): ffmpeg {
+  return ffmpeg('in.mp4').size('50%');
+}
+create().save('out.mp4');
+
 // @ts-expect-error: the size must be a string
 command.size(1080);
 // @ts-expect-error: there is no such method
