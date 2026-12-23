@@ -1,32 +1,24 @@
-<!-- Please fill the following template -->
+### Versions
 
-### Version information
+* ffluent:
+* ffmpeg:
+* Node.js:
+* Operating system:
 
-* fluent-ffmpeg version:
-* ffmpeg version:
-* OS:
-
-### Code to reproduce
+### Code that shows the problem
 
 ```js
 
-
 ```
 
-(note: if the problem only happens with some inputs, include a link to such an input file)
+<!-- If it only happens with some files, please add one or a link to it -->
 
-### Expected results
+### What should happen
 
+### What happens instead
 
+<!-- Please include the whole error message and err.stderr -->
 
-### Observed results
+### Does the same command work in a terminal?
 
-
-
-### Checklist
-
-<!-- you may delete that checklist when you have checked everything -->
-
-* [ ] I have read the [FAQ](https://github.com/fluent-ffmpeg/node-fluent-ffmpeg/wiki/FAQ)
-* [ ] I tried the same with command line ffmpeg and it works correctly (hint: if the problem also happens this way, this is an ffmpeg problem and you're not reporting it to the right place)
-* [ ] I have included full stderr/stdout output from ffmpeg
+<!-- .on('start', console.log) prints the command -->
