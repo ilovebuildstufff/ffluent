@@ -159,6 +159,7 @@ export = function(proto: Command) {
 
       // Spawn process
       var ffmpegProc: ChildProcess = spawn(command, args, options);
+      utils.processStarted(ffmpegProc);
 
       if (ffmpegProc.stderr) {
         ffmpegProc.stderr.setEncoding('utf8');

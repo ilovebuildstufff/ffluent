@@ -1,6 +1,7 @@
 import childProcess = require('child_process');
 import os = require('os');
 import path = require('path');
+import type { Socket } from 'net';
 import type { FilterSpecification } from '../index';
 import type { ArgList, Callback, Command, LinesRing } from './types';
 import which = require('./which');
@@ -32,6 +33,9 @@ var windowsKillSignals = ['SIGKILL', 'SIGTERM', 'SIGINT', 'SIGQUIT'];
 
 // Signals of the processes that taskkill stops, because it makes them exit with code 1 instead
 var killSignals = new WeakMap<childProcess.ChildProcess, NodeJS.Signals>();
+
+// Start times of processes
+var startTimes = new WeakMap<childProcess.ChildProcess, number>();
 
 var nlRegexp = /\r\n|\r|\n/g;
 var streamRegexp = /^\[?(.*?)\]?$/;
@@ -75,6 +79,17 @@ var utils = {
 
 
   /**
+   * Remember that a process has just been started, for killProcess()
+   *
+   * @param {ChildProcess} proc process
+   * @private
+   */
+  processStarted: function(proc: childProcess.ChildProcess) {
+    startTimes.set(proc, Date.now());
+  },
+
+
+  /**
    * Send a signal to a process
    *
    * On Windows, Chocolatey and Scoop install a small launcher that starts the real ffmpeg.  Stopping only the
@@ -92,14 +107,39 @@ var utils = {
       return;
     }
 
-    killSignals.set(proc, signal);
+    var killTree = function() {
+      clearTimeout(timer);
+      if (proc.stderr) {
+        proc.stderr.removeListener('data', killTree);
+      }
 
-    var taskkill = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe');
-    var killer = childProcess.spawn(taskkill, ['/pid', String(proc.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+      if (proc.exitCode !== null || proc.signalCode !== null) {
+        return;
+      }
 
-    // Does nothing when the process has already stopped
-    killer.on('error', function() { proc.kill(signal); });
-    killer.on('exit', function() { proc.kill(signal); });
+      killSignals.set(proc, signal);
+
+      var taskkill = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe');
+      var killer = childProcess.spawn(taskkill, ['/pid', String(proc.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+
+      // Does nothing when the process has already stopped
+      killer.on('error', function() { proc.kill(signal); });
+      killer.on('exit', function() { proc.kill(signal); });
+    };
+
+    // taskkill misses a process that starts while it runs.  Output shows that the real ffmpeg has started, and one
+    // that is told to print nothing has started after a second.
+    var hasOutput = !proc.stderr || (proc.stderr as Socket).bytesRead > 0;
+    var wait = hasOutput ? 0 : (startTimes.get(proc) || 0) + 1000 - Date.now();
+    var timer: NodeJS.Timeout | undefined;
+
+    if (wait > 0) {
+      timer = setTimeout(killTree, wait);
+      proc.stderr!.on('data', killTree);
+      proc.on('exit', killTree);
+    } else {
+      killTree();
+    }
   },
 
 

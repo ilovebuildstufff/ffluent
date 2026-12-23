@@ -11,6 +11,7 @@ var FfmpegCommand = require('../index'),
   spawn = require('child_process').spawn,
   async = require('async'),
   stream = require('stream'),
+  utils = require('../lib/utils'),
   testhelper = require('./helpers');
 
 
@@ -332,26 +333,47 @@ describe('Processor', function() {
     });
 
     // Chocolatey and Scoop install a small launcher that starts the real ffmpeg
-    (isWindows ? it : it.skip)('should also stop an ffmpeg that was started by a launcher', function(done) {
-      var real = "process.stdout.write(process.pid + ' '); setInterval(function() {}, 1000)";
-      var launcher = "require('child_process').spawn(process.execPath, ['-e', " + JSON.stringify(real) + "], { stdio: 'inherit', detached: true, windowsHide: true })";
-      var proc = spawn(process.execPath, ['-e', launcher]);
-      var command = new FfmpegCommand();
-      var realPid;
+    describe('with a launcher', function() {
+      // Starts a launcher, which starts the real process after a delay.  Calls back with true if that keeps running.
+      function killLauncher(delay, killAtOnce, cb) {
+        var real = "console.error(process.pid); setInterval(function() {}, 1000)";
+        var launcher = "setTimeout(function() { require('child_process').spawn(process.execPath, ['-e', " + JSON.stringify(real) +
+          "], { stdio: 'inherit', detached: true, windowsHide: true }); }, " + delay + ")";
+        var proc = spawn(process.execPath, ['-e', launcher]);
+        utils.processStarted(proc);
 
-      proc.stdout.once('data', function(data) {
-        realPid = parseInt(data, 10);
+        var command = new FfmpegCommand();
         command.ffmpegProc = proc;
-        command.kill();
+
+        var realPid;
+        proc.stderr.on('data', function(data) {
+          realPid = parseInt(data, 10);
+          if (!killAtOnce) { command.kill(); }
+        });
+        if (killAtOnce) { command.kill(); }
+
+        proc.on('exit', function() {
+          setTimeout(function() {
+            try { process.kill(realPid, 0); } catch (e) { return cb(null, false); }
+            process.kill(realPid);
+            cb(null, true);
+          }, 1500);
+        });
+      }
+
+      (isWindows ? it : it.skip)('should also stop the real ffmpeg', function(done) {
+        killLauncher(0, false, function(err, running) {
+          assert.strictEqual(running, false);
+          done();
+        });
       });
 
-      proc.on('exit', function() {
-        setTimeout(function() {
-          var running = true;
-          try { process.kill(realPid, 0); } catch (e) { running = false; }
-          if (running) { process.kill(realPid); }
-          done(running ? new Error('the real process is still running') : undefined);
-        }, 300);
+      (isWindows ? it : it.skip)('should also stop an ffmpeg that is just starting', function(done) {
+        this.timeout(20000);
+        async.map([0, 20, 40, 60, 80, 100, 120, 140], function(delay, cb) { killLauncher(delay, true, cb); }, function(err, running) {
+          assert.deepStrictEqual(running.filter(Boolean), []);
+          done(err);
+        });
       });
     });
 
