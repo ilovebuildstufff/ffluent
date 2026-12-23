@@ -33,6 +33,30 @@ declare namespace Ffmpeg {
         options?: any | string | any[] | undefined;
     }
 
+    interface RunOptions {
+        /** Output file path or stream, added to the outputs that are already set */
+        to?: string | stream.Writable;
+        /** Stops ffmpeg when aborted, the promise is then rejected with the reason of the signal */
+        signal?: AbortSignal | undefined;
+    }
+
+    interface RunResult {
+        /** What ffmpeg wrote to stdout, empty when the output is a stream */
+        stdout: string;
+        /** What ffmpeg wrote to stderr, only the last lines (see the `stdoutLines` option) */
+        stderr: string;
+    }
+
+    /** The error when ffmpeg was started, but failed */
+    interface FfmpegError extends Error {
+        /** null when ffmpeg was stopped by a signal */
+        exitCode: number | null;
+        /** null when ffmpeg exited by itself */
+        signal: string | null;
+        /** What ffmpeg wrote to stderr, only the last lines (see the `stdoutLines` option) */
+        stderr: string;
+    }
+
     type PresetFunction = (command: FfmpegCommand) => void;
 
     interface Filter {
@@ -493,8 +517,11 @@ declare namespace Ffmpeg {
         concat(target: string | stream.Writable, options?: { end?: boolean | undefined }): FfmpegCommand;
         clone(): FfmpegCommand;
         run(): FfmpegCommand;
+        run(options: RunOptions): Promise<RunResult>;
         exec(): FfmpegCommand;
+        exec(options: RunOptions): Promise<RunResult>;
         execute(): FfmpegCommand;
+        execute(options: RunOptions): Promise<RunResult>;
     }
 
     function ffprobe(file: string, callback: (err: any, data: FfprobeData) => void): void;

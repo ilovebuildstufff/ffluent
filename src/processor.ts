@@ -1,10 +1,12 @@
 import type { Readable, Writable } from 'stream';
-import type { Callback, Command, DoneCallback, LinesRing } from './types';
+import type Ffmpeg = require('../index');
+import type { Callback, Command, DoneCallback, FfmpegError, LinesRing } from './types';
 
 type StreamError = Error & { inputStreamError?: Error; outputStreamError?: Error };
 import { spawn, type ChildProcess } from 'child_process';
 import path = require('path');
 import fs = require('fs');
+import { finished } from 'stream';
 import flow = require('./flow');
 import utils = require('./utils');
 
@@ -28,6 +30,13 @@ function runFfprobe(command: Command) {
   command.ffprobe(inputProbeIndex, function(err, data) {
     command._ffprobeData = data;
   });
+}
+
+
+function outputStreamError(err: Error) {
+  var reportingErr: StreamError = new Error('Output stream error: ' + err.message);
+  reportingErr.outputStreamError = err;
+  return reportingErr;
 }
 
 
@@ -176,10 +185,11 @@ export = function(proto: Command) {
       ffmpegProc.on('exit', function(code, signal) {
         processExited = true;
 
-        if (signal) {
-          handleExit(new Error('ffmpeg was killed with signal ' + signal));
-        } else if (code) {
-          handleExit(new Error('ffmpeg exited with code ' + code));
+        if (signal || code) {
+          var error: FfmpegError = new Error(signal ? 'ffmpeg was killed with signal ' + signal : 'ffmpeg exited with code ' + code);
+          error.exitCode = code;
+          error.signal = signal;
+          handleExit(error);
         } else {
           handleExit();
         }
@@ -386,17 +396,68 @@ export = function(proto: Command) {
   /**
    * Run ffmpeg command
    *
+   * Without options, this returns the command: use the 'end' and 'error' events to know when it finishes.
+   *
+   * With an options object, even an empty one, this returns a promise.  Events are still emitted, but an
+   * 'error' listener is not needed.  Once the promise is settled ffmpeg has stopped, and output streams have
+   * written everything.
+   *
    * @method FfmpegCommand#run
    * @category Processing
    * @aliases exec,execute
+   *
+   * @param {Object} [options] promise options
+   * @param {String|Writable} [options.to] output file path or stream, added to the outputs that are already set
+   * @param {AbortSignal} [options.signal] stops ffmpeg when aborted, and rejects with the reason of the signal
+   * @return {FfmpegCommand|Promise} the command, or a promise for ffmpeg's { stdout, stderr }
    */
   proto.exec =
   proto.execute =
-  proto.run = function() {
+  proto.run = function(this: Command, options?: Ffmpeg.RunOptions) {
+    // Other arguments have always been ignored, such as a callback or an event
+    if (!options || Object.getPrototypeOf(options) !== Object.prototype) {
+      start(this);
+      return this;
+    }
+
     var self = this;
+    var signal = options.signal;
+    var cancel: () => void;
+
+    return new Promise<Ffmpeg.RunResult>(function(resolve, reject) {
+      if ('to' in options) {
+        self.output(options.to!);
+      }
+
+      signal?.throwIfAborted();
+
+      cancel = start(self, function(err, result) {
+        if (err) {
+          reject(err);
+        } else {
+          resolve(result);
+        }
+      }, signal);
+      signal?.addEventListener('abort', cancel);
+    }).finally(function() {
+      signal?.removeEventListener('abort', cancel);
+    });
+  } as Command['run'];
+
+
+  /**
+   * Start a command
+   *
+   * @param {FfmpegCommand} self
+   * @param {Function} [settle] called with (err, result) when everything has stopped; without it, errors are only emitted
+   * @param {AbortSignal} [signal] gives the reason when cancelling
+   * @return {Function} function that cancels the command
+   * @private
+   */
+  function start(self: Command, settle?: Callback<Ffmpeg.RunResult>, signal?: AbortSignal) {
 
     // Check if at least one output is present
-    var outputPresent = this._outputs.some(function(output) {
+    var outputPresent = self._outputs.some(function(output) {
       return 'target' in output;
     });
 
@@ -405,16 +466,47 @@ export = function(proto: Command) {
     }
 
     // Get output stream if any
-    var streamOutput = this._outputs.filter(function(output) {
+    var streamOutput = self._outputs.filter(function(output) {
       return typeof output.target !== 'string';
     })[0];
     var outputStream = streamOutput && streamOutput.target as Writable;
 
     // Get input stream if any
-    var streamInput = this._inputs.filter(function(input) {
+    var streamInput = self._inputs.filter(function(input) {
       return typeof input.source !== 'string';
     })[0];
     var inputStream = streamInput && streamInput.source as Readable;
+
+    // The process, until it has stopped
+    var running: ChildProcess | undefined;
+    var stopped: ChildProcess | undefined;
+    var error: Error | null = null;
+    var result: Ffmpeg.RunResult = { stdout: '', stderr: '' };
+
+    // Settle the promise if there is one, once nothing uses the files and streams any more
+    function settleWhenDone() {
+      if (!settle || running) {
+        return;
+      }
+
+      if (error || !outputStream) {
+        return settle(error, result);
+      }
+
+      function streamDone(err?: Error | null) {
+        settle!(err ? outputStreamError(err) : null, result);
+      }
+
+      // pipe() never ends these streams, so only wait until everything has been passed on
+      var staysOpen = streamOutput.pipeopts!.end === false ||
+        outputStream === process.stdout || outputStream === process.stderr;
+
+      if (staysOpen) {
+        finished(stopped!.stdout!, streamDone);
+      } else {
+        finished(outputStream, { readable: false }, streamDone);
+      }
+    }
 
     // Ensure we send 'end' or 'error' only once
     var ended = false;
@@ -423,14 +515,37 @@ export = function(proto: Command) {
         ended = true;
 
         if (err) {
-          self.emit('error', err, stdout, stderr);
+          if (stderr !== undefined) {
+            (err as FfmpegError).stderr = stderr;
+          }
+
+          error = err;
         } else {
+          result = { stdout: stdout!, stderr: stderr! };
+        }
+
+        settleWhenDone();
+
+        if (!err) {
           self.emit('end', stdout, stderr);
+        } else if (!settle || self.listenerCount('error')) {
+          // Without listeners this throws, which is only useful when there is no promise
+          self.emit('error', err, stdout, stderr);
         }
       }
     }
 
+    // Promises wait for the process, so make sure that it stops: ffmpeg can ignore SIGTERM while it waits for input
+    function stop(ffmpegProc: ChildProcess, killSignal?: NodeJS.Signals) {
+      ffmpegProc.kill(settle ? 'SIGKILL' : killSignal);
+    }
+
     self._prepare(function(err, args) {
+      if (ended) {
+        // Cancelled before ffmpeg was started
+        return;
+      }
+
       if (err) {
         return emitEnd(err);
       }
@@ -446,7 +561,7 @@ export = function(proto: Command) {
         }, 
 
         function processCB(ffmpegProc, stdoutRing, stderrRing) {
-          self.ffmpegProc = ffmpegProc;
+          self.ffmpegProc = running = ffmpegProc;
           self.emit('start', 'ffmpeg ' + args.join(' '));
 
           // Pipe input stream if any
@@ -455,7 +570,7 @@ export = function(proto: Command) {
               var reportingErr: StreamError = new Error('Input stream error: ' + err.message);
               reportingErr.inputStreamError = err;
               emitEnd(reportingErr);
-              ffmpegProc.kill();
+              stop(ffmpegProc);
             });
 
             inputStream.resume();
@@ -472,7 +587,7 @@ export = function(proto: Command) {
               var msg = 'process ran into a timeout (' + self.options.timeout + 's)';
 
               emitEnd(new Error(msg), stdoutRing.get(), stderrRing.get());
-              ffmpegProc.kill();
+              stop(ffmpegProc);
             }, self.options.timeout * 1000);
           }
 
@@ -491,15 +606,13 @@ export = function(proto: Command) {
               // after the output stream 'close' event.
               setTimeout(function() {
                 emitEnd(new Error('Output stream closed'));
-                ffmpegProc.kill();
+                stop(ffmpegProc);
               }, 20);
             });
 
             outputStream.on('error', function(err) {
               self.logger.debug('Output stream error, killing ffmpeg process');
-              var reportingErr: StreamError = new Error('Output stream error: ' + err.message);
-              reportingErr.outputStreamError = err;
-              emitEnd(reportingErr, stdoutRing.get(), stderrRing.get());
+              emitEnd(outputStreamError(err), stdoutRing.get(), stderrRing.get());
               ffmpegProc.kill('SIGKILL');
             });
           }
@@ -537,6 +650,13 @@ export = function(proto: Command) {
         function endCB(err, stdoutRing: LinesRing | undefined, stderrRing: LinesRing | undefined) {
           clearTimeout(self.processTimer);
           delete self.ffmpegProc;
+          stopped = running;
+          running = undefined;
+
+          if (ended) {
+            // The error was already sent, but the promise was waiting for the process
+            return settleWhenDone();
+          }
 
           if (!stdoutRing || !stderrRing) {
             // ffmpeg could not be started
@@ -549,7 +669,7 @@ export = function(proto: Command) {
           if (err) {
             if (err.message.match(/ffmpeg exited with code/)) {
               // Add ffmpeg error message
-              err.message += ': ' + utils.extractError(stderr);
+              err.message += ': ' + utils.extractError(stderr) + utils.extractDetails(stderr);
             }
 
             emitEnd(err, stdout, stderr);
@@ -602,8 +722,21 @@ export = function(proto: Command) {
       );
     });
 
-    return this;
-  };
+    return function cancel() {
+      // The reason can be anything, even null
+      var reason = signal!.reason || new DOMException('This operation was aborted', 'AbortError');
+      if (!ended) {
+        emitEnd(reason);
+
+        if (running) {
+          stop(running);
+        }
+      } else if (!running) {
+        // Only an output stream is still busy
+        settle!(reason, result);
+      }
+    };
+  }
 
 
   /**

@@ -12,6 +12,9 @@ export type Callback<T> = (err: Error | null, result: T) => void;
 // Called with an error, or with nothing
 export type DoneCallback = (err?: Error | null) => void;
 
+// Only errors from ffmpeg itself have the details
+export type FfmpegError = Error & Partial<Omit<Ffmpeg.FfmpegError, keyof Error>>;
+
 export interface ArgList {
   (...args: any[]): void;
   clear(): void;

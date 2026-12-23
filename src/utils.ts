@@ -380,6 +380,33 @@ var utils = {
 
 
   /**
+   * Extract the messages from ffmpeg's components that come before the ones extractError() returns
+   *
+   * Current ffmpeg versions often end with only 'Conversion failed!', the reason is in these messages.
+   *
+   * @param {String} stderr ffmpeg stderr data
+   * @return {String} up to 10 lines, each one after a line break, without the memory addresses
+   * @private
+   */
+  extractDetails: function(stderr: string) {
+    var lines = stderr.split(nlRegexp);
+    var end = lines.length;
+    while (end > 0 && lines[end - 1].charAt(0) !== '[') {
+      end--;
+    }
+
+    var start = end;
+    while (start > 0 && end - start < 10 && lines[start - 1].charAt(0) === '[') {
+      start--;
+    }
+
+    return lines.slice(start, end).map(function(line) {
+      return '\n' + line.replace(/ @ (0x)?[0-9a-f]+\]/g, ']');
+    }).join('');
+  },
+
+
+  /**
    * Creates a line ring buffer object with the following methods:
    * - append(str) : appends a string or buffer
    * - get() : returns the whole string

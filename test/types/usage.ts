@@ -23,6 +23,17 @@ command.renice();
 command.pipe(new PassThrough(), { end: true });
 new ffmpeg.FfmpegCommand('in.mp4').run();
 
+async function promises(signal: AbortSignal) {
+  const { stdout, stderr } = await ffmpeg('in.mp4').size('50%').run({ to: 'out.mp4', signal });
+  await ffmpeg('in.mp4').output('a.mp4').output('b.mp4').run({});
+  await ffmpeg('in.mp4').run({ to: new PassThrough() });
+  // @ts-expect-error: without options this is the command, not a promise
+  ffmpeg('in.mp4').output('out.mp4').run().then(() => {});
+  const failed = new Error() as ffmpeg.FfmpegError;
+  return [stdout, stderr, failed.exitCode, failed.stderr].join();
+}
+promises(new AbortController().signal);
+
 ffmpeg.ffprobe('in.mp4', (err, data) => data.streams[0].codec_type);
 ffmpeg.getAvailableFilters((err, filters) => filters.anull.multipleInputs === false);
 
