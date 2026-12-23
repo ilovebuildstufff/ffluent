@@ -203,6 +203,7 @@ describe('Processor', function() {
       this.files.push(testFile);
 
       var ffmpegJob = this.getCommand({ source: this.testfilebig, logger: testhelper.logger, timeout: 2 })
+          .native() // or a fast computer finishes before the timeout
           .usingPreset('divx');
 
       var startCalled = false;

@@ -380,9 +380,10 @@ var utils = {
 
 
   /**
-   * Extract the messages from ffmpeg's components that come before the ones extractError() returns
+   * Extract the messages from ffmpeg's components, which often have the reason of an error
    *
-   * Current ffmpeg versions often end with only 'Conversion failed!', the reason is in these messages.
+   * Current ffmpeg versions often end with only 'Conversion failed!'.  Some print other lines between the
+   * messages, so this goes back to the last line of the information about inputs and outputs.
    *
    * @param {String} stderr ffmpeg stderr data
    * @return {String} up to 10 lines, each one after a line break, without the memory addresses
@@ -390,19 +391,19 @@ var utils = {
    */
   extractDetails: function(stderr: string) {
     var lines = stderr.split(nlRegexp);
-    var end = lines.length;
-    while (end > 0 && lines[end - 1].charAt(0) !== '[') {
-      end--;
+    var details: string[] = [];
+
+    for (var i = lines.length - 1; i >= 0 && details.length < 10; i--) {
+      if (lines[i].charAt(0) === ' ' || lines[i].indexOf('Press [q]') === 0) {
+        break;
+      }
+
+      if (lines[i].charAt(0) === '[') {
+        details.unshift('\n' + lines[i].replace(/ @ (0x)?[0-9a-f]+\]/g, ']'));
+      }
     }
 
-    var start = end;
-    while (start > 0 && end - start < 10 && lines[start - 1].charAt(0) === '[') {
-      start--;
-    }
-
-    return lines.slice(start, end).map(function(line) {
-      return '\n' + line.replace(/ @ (0x)?[0-9a-f]+\]/g, ']');
-    }).join('');
+    return details.join('');
   },
 
 

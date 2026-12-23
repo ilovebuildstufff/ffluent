@@ -203,4 +203,37 @@ describe('Utilities', function() {
       ring.get().should.equal('foo\nbar\nbazfoo\nbar');
     });
   });
+
+  describe('extractDetails', function() {
+    it('should find the reason when other lines are in between', function() {
+      // The order that ffmpeg 6.1 uses, other versions have fewer lines after the reason
+      var stderr = [
+        '  Stream #0:0 -> #0:0 (mpeg4 (native) -> flv1 (flv))',
+        'Press [q] to stop, [?] for help',
+        '[webm @ 0x55d0c8a3b2c0] Only VP8 or VP9 or AV1 video is supported for WebM.',
+        '[out#0/webm @ 0x55d0c8a3b1c0] Could not write header: Invalid argument',
+        'Error while filtering: Invalid argument',
+        '[out#0/webm @ 0x55d0c8a3b1c0] Nothing was written into output file',
+        'frame=    0 fps=0.0 q=0.0 Lsize=       0kB time=N/A bitrate=N/A speed=N/A    ',
+        'Conversion failed!'
+      ].join('\n');
+
+      utils.extractDetails(stderr).should.equal([
+        '',
+        '[webm] Only VP8 or VP9 or AV1 video is supported for WebM.',
+        '[out#0/webm] Could not write header: Invalid argument',
+        '[out#0/webm] Nothing was written into output file'
+      ].join('\n'));
+    });
+
+    it('should not go back to messages from before the conversion', function() {
+      utils.extractDetails([
+        '[avi @ 0x1] a warning about the input',
+        'Input #0, avi, from \'in.avi\':',
+        '  Duration: 00:00:01.00',
+        '[webm @ 0x2] the reason',
+        'Conversion failed!'
+      ].join('\n')).should.equal('\n[webm] the reason');
+    });
+  });
 });
