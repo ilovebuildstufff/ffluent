@@ -1,4 +1,3 @@
-import path = require('path');
 import util = require('util');
 import type { Readable } from 'stream';
 import type Ffmpeg = require('../index');
@@ -79,7 +78,7 @@ var FfmpegCommand: FfmpegCommandConstructor = function(this: Command | void, inp
 
   // Set default option values
   options.stdoutLines = 'stdoutLines' in options ? options.stdoutLines : 100;
-  options.presets = options.presets || options.preset || path.join(__dirname, 'presets');
+  options.presets = options.presets || options.preset || utils.defaultPresets;
   options.niceness = options.niceness || options.priority || 0;
 
   // Save options

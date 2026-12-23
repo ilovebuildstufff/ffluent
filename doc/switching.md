@@ -46,6 +46,8 @@ Most projects will not notice these.
 | `flvmeta()` without flvmeta or flvtool2 installed | The program crashed after converting | The `error` event, before converting |
 | `clone()` of a command with an input stream | The clone treated the stream as a file | Works. Two commands still can't both read the whole stream |
 | The `podcast` preset | Fails with current ffmpeg versions | Works |
+| Stopping ffmpeg on Windows when Chocolatey or Scoop installed it | Can leave ffmpeg running | Stops it |
+| Bundled into an ES module, for example with Rollup | `__dirname is not defined` | Works. esbuild also needs a [`require` banner](https://github.com/evanw/esbuild/issues/1921) for any CommonJS package that uses Node.js modules |
 
 Files inside the package are not part of the API. If you load one directly, such as `fluent-ffmpeg/lib/utils`, check that
 it still does what you need.

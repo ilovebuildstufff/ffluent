@@ -75,6 +75,10 @@ function parseProgressLine(line: string) {
 
 var utils = {
   isWindows: isWindows,
+
+  // Directory of the presets that come with ffluent.  ES modules made by a bundler have no __dirname.
+  defaultPresets: path.join(typeof __dirname === 'undefined' ? '' : __dirname, 'presets'),
+
   streamRegexp: streamRegexp,
 
 
