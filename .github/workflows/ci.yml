@@ -20,7 +20,8 @@ jobs:
   test:
     name: ${{ matrix.os }}, ffmpeg ${{ matrix.ffmpeg }}, Node ${{ matrix.node }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    # Installing ffmpeg can take 15 minutes on a slow day, the tests have their own limit
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -32,8 +33,8 @@ jobs:
           - { os: ubuntu-24.04, ffmpeg: '6.1', node: 26 }
           - { os: ubuntu-22.04, ffmpeg: '4.4', node: 24 }
           - { os: ubuntu-24.04, ffmpeg: development, node: 24 }
-          # GitHub often has no free Apple Silicon computer (macos-latest)
-          - { os: macos-15-intel, ffmpeg: latest, node: 24 }
+          # Homebrew no longer has a ready ffmpeg for Intel, and building it takes too long
+          - { os: macos-latest, ffmpeg: latest, node: 24 }
           - { os: windows-latest, ffmpeg: latest, node: 24 }
     env:
       FLVTOOL2_PRESENT: 'no'
