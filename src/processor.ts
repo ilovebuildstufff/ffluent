@@ -182,12 +182,13 @@ export = function(proto: Command) {
 
       // Handle process exit
       var processExited = false;
-      ffmpegProc.on('exit', function(code, signal) {
+      ffmpegProc.on('exit', function(code, exitSignal) {
+        var signal = utils.exitSignal(ffmpegProc, code, exitSignal);
         processExited = true;
 
         if (signal || code) {
           var error: FfmpegError = new Error(signal ? 'ffmpeg was killed with signal ' + signal : 'ffmpeg exited with code ' + code);
-          error.exitCode = code;
+          error.exitCode = signal ? null : code;
           error.signal = signal;
           handleExit(error);
         } else {
@@ -537,7 +538,7 @@ export = function(proto: Command) {
 
     // Promises wait for the process, so make sure that it stops: ffmpeg can ignore SIGTERM while it waits for input
     function stop(ffmpegProc: ChildProcess, killSignal?: NodeJS.Signals) {
-      ffmpegProc.kill(settle ? 'SIGKILL' : killSignal);
+      utils.killProcess(ffmpegProc, settle ? 'SIGKILL' : killSignal);
     }
 
     self._prepare(function(err, args) {
@@ -613,7 +614,7 @@ export = function(proto: Command) {
             outputStream.on('error', function(err) {
               self.logger.debug('Output stream error, killing ffmpeg process');
               emitEnd(outputStreamError(err), stdoutRing.get(), stderrRing.get());
-              ffmpegProc.kill('SIGKILL');
+              utils.killProcess(ffmpegProc, 'SIGKILL');
             });
           }
 
@@ -799,7 +800,7 @@ export = function(proto: Command) {
     if (!this.ffmpegProc) {
       this.logger.warn('No running ffmpeg process, cannot send signal');
     } else {
-      this.ffmpegProc.kill((signal || 'SIGKILL') as NodeJS.Signals);
+      utils.killProcess(this.ffmpegProc, (signal || 'SIGKILL') as NodeJS.Signals);
     }
 
     return this;

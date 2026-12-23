@@ -1067,7 +1067,7 @@ ffmpeg('/path/to/video.avi')
 
 #### kill([signal='SIGKILL']): kill any running ffmpeg process
 
-This method sends `signal` (defaults to 'SIGKILL') to the ffmpeg process.  It only has sense when processing has started.  Sending a signal that terminates the process will result in the `error` event being emitted.  Windows can't suspend a process, so `SIGSTOP` and `SIGCONT` only work on other systems.
+This method sends `signal` (defaults to 'SIGKILL') to the ffmpeg process.  It only has sense when processing has started.  Sending a signal that terminates the process will result in the `error` event being emitted.  Windows can't suspend a process, so `SIGSTOP` and `SIGCONT` only work on other systems.  On Windows this also stops an ffmpeg that was started by a launcher, like the ones that Chocolatey and Scoop install.
 
 To cancel a command that you started with a promise, use the [`signal` option](#runoptions-start-processing-and-return-a-promise).
 

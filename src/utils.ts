@@ -1,4 +1,6 @@
+import childProcess = require('child_process');
 import os = require('os');
+import path = require('path');
 import type { FilterSpecification } from '../index';
 import type { ArgList, Callback, Command, LinesRing } from './types';
 import which = require('./which');
@@ -24,6 +26,12 @@ type Progress = {
 };
 
 var isWindows = os.platform().match(/win(32|64)/);
+
+// Signals that end a process on Windows, which has no real signals
+var windowsKillSignals = ['SIGKILL', 'SIGTERM', 'SIGINT', 'SIGQUIT'];
+
+// Signals of the processes that taskkill stops, because it makes them exit with code 1 instead
+var killSignals = new WeakMap<childProcess.ChildProcess, NodeJS.Signals>();
 
 var nlRegexp = /\r\n|\r|\n/g;
 var streamRegexp = /^\[?(.*?)\]?$/;
@@ -64,6 +72,49 @@ function parseProgressLine(line: string) {
 var utils = {
   isWindows: isWindows,
   streamRegexp: streamRegexp,
+
+
+  /**
+   * Send a signal to a process
+   *
+   * On Windows, Chocolatey and Scoop install a small launcher that starts the real ffmpeg.  Stopping only the
+   * launcher would leave ffmpeg running, so this also stops the processes that it has started.
+   *
+   * @param {ChildProcess} proc process
+   * @param {String} [signal='SIGTERM'] signal name
+   * @private
+   */
+  killProcess: function(proc: childProcess.ChildProcess, signal: NodeJS.Signals = 'SIGTERM') {
+    var hasExited = proc.exitCode !== null || proc.signalCode !== null;
+
+    if (!isWindows || !proc.pid || hasExited || windowsKillSignals.indexOf(signal) === -1) {
+      proc.kill(signal);
+      return;
+    }
+
+    killSignals.set(proc, signal);
+
+    var taskkill = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe');
+    var killer = childProcess.spawn(taskkill, ['/pid', String(proc.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+
+    // Does nothing when the process has already stopped
+    killer.on('error', function() { proc.kill(signal); });
+    killer.on('exit', function() { proc.kill(signal); });
+  },
+
+
+  /**
+   * Get the signal that stopped a process
+   *
+   * @param {ChildProcess} proc process
+   * @param {Number|null} code exit code
+   * @param {String|null} signal signal from the 'exit' event
+   * @return {String|null} signal name, or null when the process stopped by itself
+   * @private
+   */
+  exitSignal: function(proc: childProcess.ChildProcess, code: number | null, signal: NodeJS.Signals | null) {
+    return signal || (code === 1 && killSignals.get(proc)) || null;
+  },
 
 
   /**

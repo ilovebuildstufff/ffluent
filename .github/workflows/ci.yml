@@ -66,6 +66,7 @@ jobs:
 
       - run: npm ci
       - run: npm test 2>&1 | tee test.log
+        timeout-minutes: 5
       - name: Show the failed tests on the summary page
         if: failure() && hashFiles('test.log') != ''
         run: |

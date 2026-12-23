@@ -331,6 +331,30 @@ describe('Processor', function() {
           .saveToFile(testFile);
     });
 
+    // Chocolatey and Scoop install a small launcher that starts the real ffmpeg
+    (isWindows ? it : it.skip)('should also stop an ffmpeg that was started by a launcher', function(done) {
+      var real = "process.stdout.write(process.pid + ' '); setInterval(function() {}, 1000)";
+      var launcher = "require('child_process').spawn(process.execPath, ['-e', " + JSON.stringify(real) + "], { stdio: 'inherit', detached: true, windowsHide: true })";
+      var proc = spawn(process.execPath, ['-e', launcher]);
+      var command = new FfmpegCommand();
+      var realPid;
+
+      proc.stdout.once('data', function(data) {
+        realPid = parseInt(data, 10);
+        command.ffmpegProc = proc;
+        command.kill();
+      });
+
+      proc.on('exit', function() {
+        setTimeout(function() {
+          var running = true;
+          try { process.kill(realPid, 0); } catch (e) { running = false; }
+          if (running) { process.kill(realPid); }
+          done(running ? new Error('the real process is still running') : undefined);
+        }, 300);
+      });
+    });
+
     // Windows has no SIGSTOP and SIGCONT
     (skipNiceness ? it.skip : it)('should send the process custom signals with .kill(signal)', function(done) {
       this.timeout(60000);
