@@ -51,6 +51,9 @@ var testRTPOut = 'rtp://127.0.0.1:5540/input.mpg';
  *****************************************************************/
 
 
+// Windows does not allow " * or line breaks in file names
+var isWindows = process.platform === 'win32';
+
 describe('Processor', function() {
   // check prerequisites once before all tests
   before(function prerequisites(done) {
@@ -261,6 +264,7 @@ describe('Processor', function() {
       var self = this;
 
       command
+          .native() // read at normal speed, or a fast computer finishes before the timeout
           .usingPreset('divx')
           .on('start', function() {
             command.ffmpegProc.on('exit', function() {
@@ -296,6 +300,7 @@ describe('Processor', function() {
       this.files.push(testFile);
 
       var ffmpegJob = this.getCommand({ source: this.testfilebig, logger: testhelper.logger })
+          .native()
           .usingPreset('divx');
 
       var startCalled = false;
@@ -325,7 +330,8 @@ describe('Processor', function() {
           .saveToFile(testFile);
     });
 
-    it('should send the process custom signals with .kill(signal)', function(done) {
+    // Windows has no SIGSTOP and SIGCONT
+    (skipNiceness ? it.skip : it)('should send the process custom signals with .kill(signal)', function(done) {
       this.timeout(60000);
 
       var testFile = path.join(__dirname, 'assets', 'testProcessKillCustom.avi');
@@ -714,7 +720,7 @@ describe('Processor', function() {
     });
 
     it('should save an output file with special characters properly to disk', function(done) {
-      var testFile = path.join(__dirname, 'assets', 'te[s]t video \' " .avi');
+      var testFile = path.join(__dirname, 'assets', isWindows ? 'te[s]t video \' .avi' : 'te[s]t video \' " .avi');
       this.files.push(testFile);
 
       this.getCommand({ source: this.testfile, logger: testhelper.logger })
@@ -730,7 +736,7 @@ describe('Processor', function() {
     });
 
     it('should save output files with special characters', function(done) {
-      var testFile = path.join(__dirname, 'assets', '[test "special \' char*cters \n.avi');
+      var testFile = path.join(__dirname, 'assets', isWindows ? '[test special \' char%cters &.avi' : '[test "special \' char*cters \n.avi');
       this.files.push(testFile);
 
       this.getCommand({ source: this.testfile, logger: testhelper.logger })
@@ -1214,6 +1220,7 @@ describe('Processor', function() {
       var command = this.getCommand({ source: this.testfilebig, logger: testhelper.logger });
 
       command
+        .native()
         .usingPreset('divx')
         .on('start', function() {
           setTimeout(function() {
