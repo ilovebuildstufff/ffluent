@@ -1065,6 +1065,25 @@ describe('Processor', function() {
   });
 
   describe('Inputs', function() {
+    it('should accept a device format as input', function(done) {
+      var testFile = path.join(__dirname, 'assets', 'testLavfiInput.avi');
+      this.files.push(testFile);
+
+      this.getCommand({ source: 'color=c=red:s=64x64:d=0.2', logger: testhelper.logger })
+        .inputFormat('lavfi')
+        .on('error', function(err, stdout, stderr) {
+          testhelper.logError(err, stdout, stderr);
+          done(err);
+        })
+        .on('end', function() {
+          fs.stat(testFile, function(err, stats) {
+            assert.ok(!err && stats.size > 0);
+            done();
+          });
+        })
+        .saveToFile(testFile);
+    });
+
     it('should take input from a file with special characters', function(done) {
       var testFile = path.join(__dirname, 'assets', 'testSpecialInput.avi');
       this.files.push(testFile);
