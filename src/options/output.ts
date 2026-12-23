@@ -1,14 +1,12 @@
-/*jshint node:true*/
-'use strict';
-
-var utils = require('../utils');
+import type { Command } from '../types';
+import utils = require('../utils');
 
 
 /*
  *! Output-related methods
  */
 
-module.exports = function(proto) {
+export = function(proto: Command) {
   /**
    * Add output
    *
@@ -58,12 +56,13 @@ module.exports = function(proto) {
         target: target,
         isFile: isFile,
         flags: {},
-        pipeopts: pipeopts || {}
-      });
-
-      var self = this;
-      ['audio', 'audioFilters', 'video', 'videoFilters', 'sizeFilters', 'options'].forEach(function(key) {
-        self._currentOutput[key] = utils.args();
+        pipeopts: pipeopts || {},
+        audio: utils.args(),
+        audioFilters: utils.args(),
+        video: utils.args(),
+        videoFilters: utils.args(),
+        sizeFilters: utils.args(),
+        options: utils.args()
       });
 
       if (!target) {

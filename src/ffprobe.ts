@@ -1,27 +1,26 @@
-/*jshint node:true, laxcomma:true*/
-'use strict';
+import type { FfprobeData } from '../index';
+import type { Command, Input } from './types';
+import { spawn } from 'child_process';
 
-var spawn = require('child_process').spawn;
 
+function legacyTag(key: string) { return key.match(/^TAG:/); }
+function legacyDisposition(key: string) { return key.match(/^DISPOSITION:/); }
 
-function legacyTag(key) { return key.match(/^TAG:/); }
-function legacyDisposition(key) { return key.match(/^DISPOSITION:/); }
-
-function parseFfprobeOutput(out) {
+function parseFfprobeOutput(out: string): FfprobeData {
   var lines = out.split(/\r\n|\r|\n/);
 
   lines = lines.filter(function (line) {
     return line.length > 0;
   });
 
-  var data = {
+  var data: FfprobeData = {
     streams: [],
     format: {},
     chapters: []
   };
 
-  function parseBlock(name) {
-    var data = {};
+  function parseBlock(name: string) {
+    var data: any = {};
 
     var line = lines.shift();
     while (typeof line !== 'undefined') {
@@ -67,7 +66,7 @@ function parseFfprobeOutput(out) {
 
 
 
-module.exports = function(proto) {
+export = function(proto: Command) {
   /**
    * A callback passed to the {@link FfmpegCommand#ffprobe} method.
    *
@@ -93,14 +92,14 @@ module.exports = function(proto) {
    * @param {FfmpegCommand~ffprobeCallback} callback callback function
    *
    */
-  proto.ffprobe = function() {
-    var input, index = null, options = [], callback;
+  proto.ffprobe = function(...args: any[]) {
+    var input: Input, index: number | null = null, options: string[] = [];
 
     // the last argument should be the callback
-    var callback = arguments[arguments.length - 1];
+    var callback: (err: Error | null, data?: FfprobeData) => void = args[args.length - 1];
 
     var ended = false
-    function handleCallback(err, data) {
+    function handleCallback(err: Error | null, data?: FfprobeData) {
       if (!ended) {
         ended = true;
         callback(err, data);
@@ -108,16 +107,16 @@ module.exports = function(proto) {
     };
 
     // map the arguments to the correct variable names
-    switch (arguments.length) {
+    switch (args.length) {
       case 3:
-        index = arguments[0];
-        options = arguments[1];
+        index = args[0];
+        options = args[1];
         break;
       case 2:
-        if (typeof arguments[0] === 'number') {
-          index = arguments[0];
-        } else if (Array.isArray(arguments[0])) {
-          options = arguments[0];
+        if (typeof args[0] === 'number') {
+          index = args[0];
+        } else if (Array.isArray(args[0])) {
+          options = args[0];
         }
         break;
     }
@@ -151,32 +150,34 @@ module.exports = function(proto) {
       var stderrClosed = false;
 
       // Spawn ffprobe
-      var src = input.isStream ? 'pipe:0' : input.source;
+      var src = input.isStream ? 'pipe:0' : input.source as string;
       var ffprobe = spawn(path, ['-show_streams', '-show_format'].concat(options, src), {windowsHide: true});
 
-      if (input.isStream) {
+      if (typeof input.source !== 'string') {
+        var inputStream = input.source;
+
         // Skip errors on stdin. These get thrown when ffprobe is complete and
         // there seems to be no way hook in and close stdin before it throws.
-        ffprobe.stdin.on('error', function(err) {
-          if (['ECONNRESET', 'EPIPE', 'EOF'].indexOf(err.code) >= 0) { return; }
+        ffprobe.stdin.on('error', function(err: NodeJS.ErrnoException) {
+          if (['ECONNRESET', 'EPIPE', 'EOF'].indexOf(err.code as string) >= 0) { return; }
           handleCallback(err);
         });
 
         // Once ffprobe's input stream closes, we need no more data from the
         // input
         ffprobe.stdin.on('close', function() {
-            input.source.pause();
-            input.source.unpipe(ffprobe.stdin);
+            inputStream.pause();
+            inputStream.unpipe(ffprobe.stdin);
         });
 
-        input.source.pipe(ffprobe.stdin);
+        inputStream.pipe(ffprobe.stdin);
       }
 
       ffprobe.on('error', callback);
 
       // Ensure we wait for captured streams to end before calling callback
-      var exitError = null;
-      function handleExit(err) {
+      var exitError: Error | null = null;
+      function handleExit(err?: Error) {
         if (err) {
           exitError = err;
         }
@@ -199,10 +200,10 @@ module.exports = function(proto) {
               var legacyTagKeys = Object.keys(target).filter(legacyTag);
 
               if (legacyTagKeys.length) {
-                target.tags = target.tags || {};
+                var tags: any = target.tags = target.tags || {};
 
                 legacyTagKeys.forEach(function(tagKey) {
-                  target.tags[tagKey.substr(4)] = target[tagKey];
+                  tags[tagKey.substr(4)] = target[tagKey];
                   delete target[tagKey];
                 });
               }

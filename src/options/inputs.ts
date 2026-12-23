@@ -1,13 +1,11 @@
-/*jshint node:true*/
-'use strict';
-
-var utils = require('../utils');
+import type { Command } from '../types';
+import utils = require('../utils');
 
 /*
  *! Input-related methods
  */
 
-module.exports = function(proto) {
+export = function(proto: Command) {
   /**
    * Add an input to command
    *

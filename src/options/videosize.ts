@@ -1,6 +1,5 @@
-/*jshint node:true*/
-'use strict';
-
+import type { FilterSpecification } from '../../index';
+import type { Command, Output, SizeData } from '../types';
 /*
  *! Size helpers
  */
@@ -16,7 +15,7 @@
  * @return scale/pad filters
  * @private
  */
-function getScalePadFilters(width, height, aspect, color) {
+function getScalePadFilters(width: number, height: number, aspect: number, color: string): FilterSpecification[] {
   /*
     let a be the input aspect ratio, A be the requested aspect ratio
 
@@ -65,7 +64,7 @@ function getScalePadFilters(width, height, aspect, color) {
  * @return filter string array
  * @private
  */
-function createSizeFilters(output, key, value) {
+function createSizeFilters<K extends keyof SizeData>(output: Output, key: K, value: SizeData[K]): FilterSpecification[] {
   // Store parameters
   var data = output.sizeData = output.sizeData || {};
   data[key] = value;
@@ -76,10 +75,10 @@ function createSizeFilters(output, key, value) {
   }
 
   // Try to match the different size string formats
-  var fixedSize = data.size.match(/([0-9]+)x([0-9]+)/);
-  var fixedWidth = data.size.match(/([0-9]+)x\?/);
-  var fixedHeight = data.size.match(/\?x([0-9]+)/);
-  var percentRatio = data.size.match(/\b([0-9]{1,3})%/);
+  var fixedSize = data.size!.match(/([0-9]+)x([0-9]+)/);
+  var fixedWidth = data.size!.match(/([0-9]+)x\?/);
+  var fixedHeight = data.size!.match(/\?x([0-9]+)/);
+  var percentRatio = data.size!.match(/\b([0-9]{1,3})%/);
   var width, height, aspect;
 
   if (percentRatio) {
@@ -105,10 +104,10 @@ function createSizeFilters(output, key, value) {
       return [{ filter: 'scale', options: { w: width, h: height }}];
     }
   } else if (fixedWidth || fixedHeight) {
-    if ('aspect' in data) {
+    if (data.aspect !== undefined) {
       // Specified aspect ratio
-      width = fixedWidth ? fixedWidth[1] : Math.round(Number(fixedHeight[1]) * data.aspect);
-      height = fixedHeight ? fixedHeight[1] : Math.round(Number(fixedWidth[1]) / data.aspect);
+      width = fixedWidth ? Number(fixedWidth[1]) : Math.round(Number(fixedHeight![1]) * data.aspect);
+      height = fixedHeight ? Number(fixedHeight[1]) : Math.round(Number(fixedWidth![1]) / data.aspect);
 
       // Round to multiples of 2
       width = Math.round(width / 2) * 2;
@@ -136,7 +135,7 @@ function createSizeFilters(output, key, value) {
           filter: 'scale',
           options: {
             w: 'trunc(oh*a/2)*2',
-            h: Math.round(Number(fixedHeight[1]) / 2) * 2
+            h: Math.round(Number(fixedHeight![1]) / 2) * 2
           }
         }];
       }
@@ -151,7 +150,7 @@ function createSizeFilters(output, key, value) {
  *! Video size-related methods
  */
 
-module.exports = function(proto) {
+export = function(proto: Command) {
   /**
    * Keep display aspect ratio
    *
@@ -233,7 +232,7 @@ module.exports = function(proto) {
   proto.aspectRatio = function(aspect) {
     var a = Number(aspect);
     if (isNaN(a)) {
-      var match = aspect.match(/^(\d+):(\d+)$/);
+      var match = String(aspect).match(/^(\d+):(\d+)$/);
       if (match) {
         a = Number(match[1]) / Number(match[2]);
       } else {

@@ -1,18 +1,28 @@
-/*jshint node:true*/
-'use strict';
+import type { FfprobeData, FfprobeStream, FilterSpecification, ScreenshotsConfig } from '../index';
+import type { Callback, Command } from './types';
 
-var fs = require('fs');
-var path = require('path');
-var PassThrough = require('stream').PassThrough;
-var async = require('async');
-var utils = require('./utils');
+// Configuration once defaults are applied
+type Screenshots = Omit<ScreenshotsConfig, 'timemarks'> & { folder: string; timemarks: Array<string | number> };
+import fs = require('fs');
+import path = require('path');
+import { PassThrough } from 'stream';
+import flow = require('./flow');
+import utils = require('./utils');
 
 
 /*
  * Useful recipes for commands
  */
 
-module.exports = function recipes(proto) {
+// Select the video stream with the highest resolution
+function biggestVideo(biggest: FfprobeStream, stream: FfprobeStream) {
+  var isBigger = stream.codec_type === 'video' &&
+    stream.width! * stream.height! > biggest.width! * biggest.height!;
+  return isBigger ? stream : biggest;
+}
+
+
+export = function(proto: Command) {
   /**
    * Execute ffmpeg command and save output to a file
    *
@@ -104,30 +114,26 @@ module.exports = function recipes(proto) {
   proto.thumbnail =
   proto.thumbnails =
   proto.screenshot =
-  proto.screenshots = function(config, folder) {
+  proto.screenshots = function(configOrCount, folder) {
     var self = this;
-    var source = this._currentInput.source;
-    config = config || { count: 1 };
+    var source = this._currentInput!.source;
 
     // Accept a number of screenshots instead of a config object
-    if (typeof config === 'number') {
-      config = {
-        count: config
-      };
-    }
+    var options = configOrCount || { count: 1 };
+    var config = (typeof options === 'number' ? { count: options } : options) as Screenshots;
 
     // Accept a second 'folder' parameter instead of config.folder
-    if (!('folder' in config)) {
+    if (config.folder === undefined) {
       config.folder = folder || '.';
     }
 
     // Accept 'timestamps' instead of 'timemarks'
-    if ('timestamps' in config) {
-      config.timemarks = config.timestamps;
+    if (config.timestamps !== undefined) {
+      config.timemarks = config.timestamps as Array<string | number>;
     }
 
     // Compute timemarks from count if not present
-    if (!('timemarks' in config)) {
+    if (config.timemarks === undefined) {
       if (!config.count) {
         throw new Error('Cannot take screenshots: neither a count nor a timemark list are specified');
       }
@@ -140,7 +146,7 @@ module.exports = function recipes(proto) {
     }
 
     // Parse size option
-    if ('size' in config) {
+    if (config.size !== undefined) {
       var fixedSize = config.size.match(/^(\d+)x(\d+)$/);
       var fixedWidth = config.size.match(/^(\d+)x\?$/);
       var fixedHeight = config.size.match(/^\?x(\d+)$/);
@@ -152,8 +158,8 @@ module.exports = function recipes(proto) {
     }
 
     // Metadata helper
-    var metadata;
-    function getMetadata(cb) {
+    var metadata: FfprobeData | undefined;
+    function getMetadata(cb: Callback<FfprobeData>) {
       if (metadata) {
         cb(null, metadata);
       } else {
@@ -164,7 +170,7 @@ module.exports = function recipes(proto) {
       }
     }
 
-    async.waterfall([
+    flow.waterfall([
       // Compute percent timemarks if any
       function computeTimemarks(next) {
         if (config.timemarks.some(function(t) { return ('' + t).match(/^[\d.]+%$/); })) {
@@ -176,14 +182,7 @@ module.exports = function recipes(proto) {
             if (err) {
               next(err);
             } else {
-              // Select video stream with the highest resolution
-              var vstream = meta.streams.reduce(function(biggest, stream) {
-                if (stream.codec_type === 'video' && stream.width * stream.height > biggest.width * biggest.height) {
-                  return stream;
-                } else {
-                  return biggest;
-                }
-              }, { width: 0, height: 0 });
+              var vstream = meta.streams.reduce(biggestVideo, { index: -1, width: 0, height: 0 });
 
               if (vstream.width === 0) {
                 return next(new Error('No video stream in input, cannot take screenshots'));
@@ -200,7 +199,7 @@ module.exports = function recipes(proto) {
 
               config.timemarks = config.timemarks.map(function(mark) {
                 if (('' + mark).match(/^([\d.]+)%$/)) {
-                  return duration * parseFloat(mark) / 100;
+                  return duration * parseFloat(String(mark)) / 100;
                 } else {
                   return mark;
                 }
@@ -266,20 +265,14 @@ module.exports = function recipes(proto) {
               return next(new Error('Could not determine video resolution to replace %w, %h or %r'));
             }
 
-            var vstream = meta.streams.reduce(function(biggest, stream) {
-              if (stream.codec_type === 'video' && stream.width * stream.height > biggest.width * biggest.height) {
-                return stream;
-              } else {
-                return biggest;
-              }
-            }, { width: 0, height: 0 });
+            var vstream = meta.streams.reduce(biggestVideo, { index: -1, width: 0, height: 0 });
 
             if (vstream.width === 0) {
               return next(new Error('No video stream in input, cannot replace %w, %h or %r'));
             }
 
-            var width = vstream.width;
-            var height = vstream.height;
+            var width = vstream.width!;
+            var height = vstream.height!;
 
             if (fixedWidth) {
               height = height * Number(fixedWidth[1]) / width;
@@ -313,8 +306,8 @@ module.exports = function recipes(proto) {
       function replaceVariableTokens(pattern, next) {
         var filenames = config.timemarks.map(function(t, i) {
           return pattern
-            .replace(/%s/g, utils.timemarkToSeconds(t))
-            .replace(/%(0*)i/g, function(match, padding) {
+            .replace(/%s/g, String(utils.timemarkToSeconds(t)))
+            .replace(/%(0*)i/g, function(match: string, padding: string) {
               var idx = '' + (i + 1);
               return padding.substr(0, Math.max(0, padding.length + 1 - idx.length)) + idx;
             });
@@ -346,14 +339,15 @@ module.exports = function recipes(proto) {
       }
 
       var count = config.timemarks.length;
-      var split;
-      var filters = [split = {
+      var streams: string[] = [];
+      var split: FilterSpecification = {
         filter: 'split',
         options: count,
-        outputs: []
-      }];
+        outputs: streams
+      };
+      var filters = [split];
 
-      if ('size' in config) {
+      if (config.size !== undefined) {
         // Set size to generate size filters
         self.size(config.size);
 
@@ -381,10 +375,12 @@ module.exports = function recipes(proto) {
       var first = 0;
       for (var i = 0; i < count; i++) {
         var stream = 'screen' + i;
-        split.outputs.push(stream);
+        streams.push(stream);
 
+        // Timemarks are numbers since normalizeTimemarks()
+        var timemark = config.timemarks[i] as number;
         if (i === 0) {
-          first = config.timemarks[i];
+          first = timemark;
           self.seekInput(first);
         }
 
@@ -393,7 +389,7 @@ module.exports = function recipes(proto) {
           .map(stream);
 
         if (i > 0) {
-          self.seek(config.timemarks[i] - first);
+          self.seek(timemark - first);
         }
       }
 

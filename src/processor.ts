@@ -1,11 +1,12 @@
-/*jshint node:true*/
-'use strict';
+import type { Readable, Writable } from 'stream';
+import type { Callback, Command, DoneCallback, LinesRing } from './types';
 
-var spawn = require('child_process').spawn;
-var path = require('path');
-var fs = require('fs');
-var async = require('async');
-var utils = require('./utils');
+type StreamError = Error & { inputStreamError?: Error; outputStreamError?: Error };
+import { spawn, type ChildProcess } from 'child_process';
+import path = require('path');
+import fs = require('fs');
+import flow = require('./flow');
+import utils = require('./utils');
 
 /*
  *! Processor methods
@@ -18,7 +19,7 @@ var utils = require('./utils');
  * @param {FfmpegCommand} command
  * @private
  */
-function runFfprobe(command) {
+function runFfprobe(command: Command) {
   const inputProbeIndex = 0;
   if (command._inputs[inputProbeIndex].isStream) {
     // Don't probe input streams as this will consume them
@@ -30,7 +31,7 @@ function runFfprobe(command) {
 }
 
 
-module.exports = function(proto) {
+export = function(proto: Command) {
   /**
    * Emitted just after ffmpeg has been spawned.
    *
@@ -110,7 +111,7 @@ module.exports = function(proto) {
    * @param {Function} endCB callback called with error (if applicable) and stdout/stderr ring buffers when process finished
    * @private
    */
-  proto._spawnFfmpeg = function(args, options, processCB, endCB) {
+  proto._spawnFfmpeg = function(args: any[], options: any, processCB?: any, endCB?: any) {
     // Enable omitting options
     if (typeof options === 'function') {
       endCB = processCB;
@@ -124,14 +125,15 @@ module.exports = function(proto) {
       processCB = function() {};
     }
 
+    var done: (err: Error | null, ...rings: LinesRing[]) => void = endCB;
     var maxLines = 'stdoutLines' in options ? options.stdoutLines : this.options.stdoutLines;
 
     // Find ffmpeg
     this._getFfmpegPath(function(err, command) {
       if (err) {
-        return endCB(err);
+        return done(err);
       } else if (!command || command.length === 0) {
-        return endCB(new Error('Cannot find ffmpeg'));
+        return done(new Error('Cannot find ffmpeg'));
       }
 
       // Apply niceness
@@ -147,25 +149,25 @@ module.exports = function(proto) {
       var stderrClosed = false;
 
       // Spawn process
-      var ffmpegProc = spawn(command, args, options);
+      var ffmpegProc: ChildProcess = spawn(command, args, options);
 
       if (ffmpegProc.stderr) {
         ffmpegProc.stderr.setEncoding('utf8');
       }
 
-      ffmpegProc.on('error', function(err) {
-        endCB(err);
+      ffmpegProc.on('error', function(err: Error) {
+        done(err);
       });
 
       // Ensure we wait for captured streams to end before calling endCB
-      var exitError = null;
-      function handleExit(err) {
+      var exitError: Error | null = null;
+      function handleExit(err?: Error) {
         if (err) {
           exitError = err;
         }
 
         if (processExited && (stdoutClosed || !options.captureStdout) && stderrClosed) {
-          endCB(exitError, stdoutRing, stderrRing);
+          done(exitError, stdoutRing, stderrRing);
         }
       }
 
@@ -185,11 +187,11 @@ module.exports = function(proto) {
 
       // Capture stdout if specified
       if (options.captureStdout) {
-        ffmpegProc.stdout.on('data', function(data) {
+        ffmpegProc.stdout!.on('data', function(data) {
           stdoutRing.append(data);
         });
 
-        ffmpegProc.stdout.on('close', function() {
+        ffmpegProc.stdout!.on('close', function() {
           stdoutRing.close();
           stdoutClosed = true;
           handleExit();
@@ -197,11 +199,11 @@ module.exports = function(proto) {
       }
 
       // Capture stderr if specified
-      ffmpegProc.stderr.on('data', function(data) {
+      ffmpegProc.stderr!.on('data', function(data) {
         stderrRing.append(data);
       });
 
-      ffmpegProc.stderr.on('close', function() {
+      ffmpegProc.stderr!.on('close', function() {
         stderrRing.close();
         stderrClosed = true;
         handleExit();
@@ -227,9 +229,9 @@ module.exports = function(proto) {
       return output.isFile;
     });
 
-    return [].concat(
+    return ([] as any[]).concat(
         // Inputs and input options
-        this._inputs.reduce(function(args, input) {
+        this._inputs.reduce(function(args: any[], input) {
           var source = (typeof input.source === 'string') ? input.source : 'pipe:0';
 
           // For each input, add input options, then '-i <source>'
@@ -249,11 +251,11 @@ module.exports = function(proto) {
         complexFilters,
 
         // Outputs, filters and output options
-        this._outputs.reduce(function(args, output) {
+        this._outputs.reduce(function(args: any[], output) {
           var sizeFilters = utils.makeFilterStrings(output.sizeFilters.get());
           var audioFilters = output.audioFilters.get();
           var videoFilters = output.videoFilters.get().concat(sizeFilters);
-          var outputArg;
+          var outputArg: string[];
 
           if (!output.target) {
             outputArg = [];
@@ -290,9 +292,9 @@ module.exports = function(proto) {
   proto._prepare = function(callback, readMetadata) {
     var self = this;
 
-    async.waterfall([
+    flow.waterfall([
       // Check codecs and formats
-      function(cb) {
+      function(cb: DoneCallback) {
         self._checkCapabilities(cb);
       },
 
@@ -361,7 +363,7 @@ module.exports = function(proto) {
           cb(null, args);
         });
       }
-    ], callback);
+    ], callback as (err: Error | null, args?: string[]) => void);
 
     if (!readMetadata) {
       // Read metadata as soon as 'progress' listeners are added
@@ -371,7 +373,7 @@ module.exports = function(proto) {
         runFfprobe(this);
       } else {
         // Read metadata as soon as the first 'progress' listener is added
-        this.once('newListener', function(event) {
+        this.once('newListener', function(this: Command, event) {
           if (event === 'progress') {
             runFfprobe(this);
           }
@@ -403,18 +405,20 @@ module.exports = function(proto) {
     }
 
     // Get output stream if any
-    var outputStream = this._outputs.filter(function(output) {
+    var streamOutput = this._outputs.filter(function(output) {
       return typeof output.target !== 'string';
     })[0];
+    var outputStream = streamOutput && streamOutput.target as Writable;
 
     // Get input stream if any
-    var inputStream = this._inputs.filter(function(input) {
+    var streamInput = this._inputs.filter(function(input) {
       return typeof input.source !== 'string';
     })[0];
+    var inputStream = streamInput && streamInput.source as Readable;
 
     // Ensure we send 'end' or 'error' only once
     var ended = false;
-    function emitEnd(err, stdout, stderr) {
+    function emitEnd(err: Error | null, stdout?: string, stderr?: string) {
       if (!ended) {
         ended = true;
 
@@ -447,19 +451,19 @@ module.exports = function(proto) {
 
           // Pipe input stream if any
           if (inputStream) {
-            inputStream.source.on('error', function(err) {
-              var reportingErr = new Error('Input stream error: ' + err.message);
+            inputStream.on('error', function(err) {
+              var reportingErr: StreamError = new Error('Input stream error: ' + err.message);
               reportingErr.inputStreamError = err;
               emitEnd(reportingErr);
               ffmpegProc.kill();
             });
 
-            inputStream.source.resume();
-            inputStream.source.pipe(ffmpegProc.stdin);
+            inputStream.resume();
+            inputStream.pipe(ffmpegProc.stdin!);
 
             // Set stdin error handler on ffmpeg (prevents nodejs catching the error, but
             // ffmpeg will fail anyway, so no need to actually handle anything)
-            ffmpegProc.stdin.on('error', function() {});
+            ffmpegProc.stdin!.on('error', function() {});
           }
 
           // Setup timeout if requested
@@ -475,10 +479,10 @@ module.exports = function(proto) {
 
           if (outputStream) {
             // Pipe ffmpeg stdout to output stream
-            ffmpegProc.stdout.pipe(outputStream.target, outputStream.pipeopts);
+            ffmpegProc.stdout!.pipe(outputStream, streamOutput.pipeopts);
 
             // Handle output stream events
-            outputStream.target.on('close', function() {
+            outputStream.on('close', function() {
               self.logger.debug('Output stream closed, scheduling kill for ffmpeg process');
 
               // Don't kill process yet, to give a chance to ffmpeg to
@@ -491,9 +495,9 @@ module.exports = function(proto) {
               }, 20);
             });
 
-            outputStream.target.on('error', function(err) {
+            outputStream.on('error', function(err) {
               self.logger.debug('Output stream error, killing ffmpeg process');
-              var reportingErr = new Error('Output stream error: ' + err.message);
+              var reportingErr: StreamError = new Error('Output stream error: ' + err.message);
               reportingErr.outputStreamError = err;
               emitEnd(reportingErr, stdoutRing.get(), stderrRing.get());
               ffmpegProc.kill('SIGKILL');
@@ -530,17 +534,25 @@ module.exports = function(proto) {
           }
         },
 
-        function endCB(err, stdoutRing, stderrRing) {
+        function endCB(err, stdoutRing: LinesRing | undefined, stderrRing: LinesRing | undefined) {
           clearTimeout(self.processTimer);
           delete self.ffmpegProc;
+
+          if (!stdoutRing || !stderrRing) {
+            // ffmpeg could not be started
+            return emitEnd(err);
+          }
+
+          var stdout = stdoutRing.get();
+          var stderr = stderrRing.get();
 
           if (err) {
             if (err.message.match(/ffmpeg exited with code/)) {
               // Add ffmpeg error message
-              err.message += ': ' + utils.extractError(stderrRing.get());
+              err.message += ': ' + utils.extractError(stderr);
             }
 
-            emitEnd(err, stdoutRing.get(), stderrRing.get());
+            emitEnd(err, stdout, stderr);
           } else {
             // Find out which outputs need flv metadata
             var flvmeta = self._outputs.filter(function(output) {
@@ -553,10 +565,10 @@ module.exports = function(proto) {
                   return emitEnd(err);
                 }
 
-                async.each(
+                flow.each(
                   flvmeta,
                   function(output, cb) {
-                    spawn(flvtool, ['-U', output.target], {windowsHide: true})
+                    spawn(flvtool, ['-U', output.target as string], {windowsHide: true})
                       .on('error', function(err) {
                         cb(new Error('Error running ' + flvtool + ' on ' + output.target + ': ' + err.message));
                       })
@@ -565,8 +577,8 @@ module.exports = function(proto) {
                           cb(
                             new Error(flvtool + ' ' +
                               (signal ? 'received signal ' + signal
-                                      : 'exited with code ' + code)) +
-                              ' when running on ' + output.target
+                                      : 'exited with code ' + code) +
+                              ' when running on ' + output.target)
                           );
                         } else {
                           cb();
@@ -577,13 +589,13 @@ module.exports = function(proto) {
                     if (err) {
                       emitEnd(err);
                     } else {
-                      emitEnd(null, stdoutRing.get(), stderrRing.get());
+                      emitEnd(null, stdout, stderr);
                     }
                   }
                 );
               });
             } else {
-              emitEnd(null, stdoutRing.get(), stderrRing.get());
+              emitEnd(null, stdout, stderr);
             }
           }
         }
@@ -619,7 +631,7 @@ module.exports = function(proto) {
       if (this.ffmpegProc) {
         var logger = this.logger;
         var pid = this.ffmpegProc.pid;
-        var renice = spawn('renice', [niceness, '-p', pid], {windowsHide: true});
+        var renice = spawn('renice', [String(niceness), '-p', String(pid)], {windowsHide: true});
 
         renice.on('error', function(err) {
           logger.warn('could not renice process ' + pid + ': ' + err.message);
@@ -654,7 +666,7 @@ module.exports = function(proto) {
     if (!this.ffmpegProc) {
       this.logger.warn('No running ffmpeg process, cannot send signal');
     } else {
-      this.ffmpegProc.kill(signal || 'SIGKILL');
+      this.ffmpegProc.kill((signal || 'SIGKILL') as NodeJS.Signals);
     }
 
     return this;

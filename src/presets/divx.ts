@@ -1,7 +1,9 @@
+import type { FfmpegCommand } from '../../index';
+
 /*jshint node:true */
 'use strict';
 
-exports.load = function(ffmpeg) {
+export function load(ffmpeg: FfmpegCommand) {
   ffmpeg
     .format('avi')
     .videoBitrate('1024k')
@@ -11,4 +13,4 @@ exports.load = function(ffmpeg) {
     .audioChannels(2)
     .audioCodec('libmp3lame')
     .outputOptions(['-vtag DIVX']);
-};
+}

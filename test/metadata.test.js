@@ -134,4 +134,15 @@ describe('Metadata', function() {
         done();
       });
   });
+
+  it('should provide ffprobe information for a cloned command with an input stream', function(done) {
+    var stream = require('fs').createReadStream(this.testfile);
+
+    new Ffmpeg(stream).clone().input(this.testfile).ffprobe(0, function(err, data) {
+      testhelper.logError(err);
+      assert.ok(!err);
+      data.streams.length.should.equal(1);
+      done();
+    });
+  });
 });

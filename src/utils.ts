@@ -1,14 +1,34 @@
-/*jshint node:true*/
-'use strict';
+import os = require('os');
+import type { FilterSpecification } from '../index';
+import type { ArgList, Callback, Command, LinesRing } from './types';
+import which = require('./which');
 
-var exec = require('child_process').exec;
-var isWindows = require('os').platform().match(/win(32|64)/);
-var which = require('which');
+type CodecInput = {
+  format: string;
+  audio: string;
+  audio_details?: string[];
+  video: string;
+  video_details?: string[];
+  duration: string;
+};
+
+type CodecsState = { inputStack?: CodecInput[]; inputIndex?: number; inInput?: boolean };
+
+type Progress = {
+  frames: number;
+  currentFps: number;
+  currentKbps: number;
+  targetSize: number;
+  timemark: string;
+  percent?: number;
+};
+
+var isWindows = os.platform().match(/win(32|64)/);
 
 var nlRegexp = /\r\n|\r|\n/g;
 var streamRegexp = /^\[?(.*?)\]?$/;
 var filterEscapeRegexp = /[,]/;
-var whichCache = {};
+var whichCache: Record<string, string> = {};
 
 /**
  * Parse progress line from ffmpeg stderr
@@ -17,8 +37,8 @@ var whichCache = {};
  * @return progress object
  * @private
  */
-function parseProgressLine(line) {
-  var progress = {};
+function parseProgressLine(line: string) {
+  var progress: Record<string, string> = {};
 
   // Remove all spaces after = and trim
   line  = line.replace(/=\s+/g, '=').trim();
@@ -41,7 +61,7 @@ function parseProgressLine(line) {
 }
 
 
-var utils = module.exports = {
+var utils = {
   isWindows: isWindows,
   streamRegexp: streamRegexp,
 
@@ -53,10 +73,8 @@ var utils = module.exports = {
    * @param {Object} dest destination object
    * @private
    */
-  copy: function(source, dest) {
-    Object.keys(source).forEach(function(key) {
-      dest[key] = source[key];
-    });
+  copy: function(source: object, dest: object) {
+    Object.assign(dest, source);
   },
 
 
@@ -72,17 +90,17 @@ var utils = module.exports = {
    *
    * @private
    */
-  args: function() {
-    var list = [];
+  args: function(): ArgList {
+    var list: any[] = [];
 
     // Append argument(s) to the list
-    var argfunc = function() {
-      if (arguments.length === 1 && Array.isArray(arguments[0])) {
-        list = list.concat(arguments[0]);
+    var argfunc = function(...args: any[]) {
+      if (args.length === 1 && Array.isArray(args[0])) {
+        list = list.concat(args[0]);
       } else {
-        list = list.concat([].slice.call(arguments));
+        list = list.concat(args);
       }
-    };
+    } as ArgList;
 
     // Clear argument list
     argfunc.clear = function() {
@@ -135,7 +153,7 @@ var utils = module.exports = {
    * @return String[]
    * @private
    */
-  makeFilterStrings: function(filters) {
+  makeFilterStrings: function(filters: Array<string | FilterSpecification>): string[] {
     return filters.map(function(filterSpec) {
       if (typeof filterSpec === 'string') {
         return filterSpec;
@@ -168,7 +186,7 @@ var utils = module.exports = {
           filterString += '=' + filterSpec.options;
         } else if (Array.isArray(filterSpec.options)) {
           // Option array (unnamed options)
-          filterString += '=' + filterSpec.options.map(function(option) {
+          filterString += '=' + filterSpec.options.map(function(option: any) {
             if (typeof option === 'string' && option.match(filterEscapeRegexp)) {
               return '\'' + option + '\'';
             } else {
@@ -212,7 +230,7 @@ var utils = module.exports = {
    * @param {Function} callback callback with signature (err, path)
    * @private
    */
-  which: function(name, callback) {
+  which: function(name: string, callback: Callback<string>) {
     if (name in whichCache) {
       return callback(null, whichCache[name]);
     }
@@ -234,7 +252,7 @@ var utils = module.exports = {
    * @return Number
    * @private
    */
-  timemarkToSeconds: function(timemark) {
+  timemarkToSeconds: function(timemark: string | number): number {
     if (typeof timemark === 'number') {
       return timemark;
     }
@@ -272,43 +290,37 @@ var utils = module.exports = {
    * @return {Boolean} true if codec data is complete (and event was emitted), false otherwise
    * @private
    */
-  extractCodecData: function(command, stderrLine, codecsObject) {
+  extractCodecData: function(command: Command, stderrLine: string, codecsObject: CodecsState): boolean {
     var inputPattern = /Input #[0-9]+, ([^ ]+),/;
     var durPattern = /Duration\: ([^,]+)/;
     var audioPattern = /Audio\: (.*)/;
     var videoPattern = /Video\: (.*)/;
 
-    if (!('inputStack' in codecsObject)) {
-      codecsObject.inputStack = [];
-      codecsObject.inputIndex = -1;
-      codecsObject.inInput = false;
-    }
+    var inputStack = codecsObject.inputStack = codecsObject.inputStack || [];
+    var inputIndex = codecsObject.inputIndex = codecsObject.inputIndex ?? -1;
+    var inInput = codecsObject.inInput = codecsObject.inInput || false;
 
-    var inputStack = codecsObject.inputStack;
-    var inputIndex = codecsObject.inputIndex;
-    var inInput = codecsObject.inInput;
-
-    var format, dur, audio, video;
+    var format, dur, audio, video, details;
 
     if (format = stderrLine.match(inputPattern)) {
       inInput = codecsObject.inInput = true;
-      inputIndex = codecsObject.inputIndex = codecsObject.inputIndex + 1;
+      inputIndex = codecsObject.inputIndex = inputIndex + 1;
 
       inputStack[inputIndex] = { format: format[1], audio: '', video: '', duration: '' };
     } else if (inInput && (dur = stderrLine.match(durPattern))) {
       inputStack[inputIndex].duration = dur[1];
     } else if (inInput && (audio = stderrLine.match(audioPattern))) {
-      audio = audio[1].split(', ');
-      inputStack[inputIndex].audio = audio[0];
-      inputStack[inputIndex].audio_details = audio;
+      details = audio[1].split(', ');
+      inputStack[inputIndex].audio = details[0];
+      inputStack[inputIndex].audio_details = details;
     } else if (inInput && (video = stderrLine.match(videoPattern))) {
-      video = video[1].split(', ');
-      inputStack[inputIndex].video = video[0];
-      inputStack[inputIndex].video_details = video;
+      details = video[1].split(', ');
+      inputStack[inputIndex].video = details[0];
+      inputStack[inputIndex].video_details = details;
     } else if (/Output #\d+/.test(stderrLine)) {
       inInput = codecsObject.inInput = false;
     } else if (/Stream mapping:|Press (\[q\]|ctrl-c) to stop/.test(stderrLine)) {
-      command.emit.apply(command, ['codecData'].concat(inputStack));
+      command.emit('codecData', ...inputStack);
       return true;
     }
 
@@ -323,12 +335,12 @@ var utils = module.exports = {
    * @param {String} stderrLine ffmpeg stderr data
    * @private
    */
-  extractProgress: function(command, stderrLine) {
+  extractProgress: function(command: Command, stderrLine: string) {
     var progress = parseProgressLine(stderrLine);
 
     if (progress) {
       // build progress report object
-      var ret = {
+      var ret: Progress = {
         frames: parseInt(progress.frame, 10),
         currentFps: parseInt(progress.fps, 10),
         currentKbps: progress.bitrate ? parseFloat(progress.bitrate.replace('kbits/s', '')) : 0,
@@ -354,9 +366,9 @@ var utils = module.exports = {
    * @return {String}
    * @private
    */
-  extractError: function(stderr) {
+  extractError: function(stderr: string) {
     // Only return the last stderr lines that don't start with a space or a square bracket
-    return stderr.split(nlRegexp).reduce(function(messages, message) {
+    return stderr.split(nlRegexp).reduce(function(messages: string[], message) {
       if (message.charAt(0) === ' ' || message.charAt(0) === '[') {
         return [];
       } else {
@@ -376,14 +388,14 @@ var utils = module.exports = {
    *
    * @param {Number} maxLines maximum number of lines to store (<= 0 for unlimited)
    */
-  linesRing: function(maxLines) {
-    var cbs = [];
-    var lines = [];
-    var current = null;
+  linesRing: function(maxLines: number): LinesRing {
+    var cbs: Array<(line: string) => void> = [];
+    var lines: string[] = [];
+    var current: string | null = null;
     var closed = false
     var max = maxLines - 1;
 
-    function emit(line) {
+    function emit(line: string) {
       cbs.forEach(function(cb) { cb(line); });
     }
 
@@ -395,25 +407,24 @@ var utils = module.exports = {
 
       append: function(str) {
         if (closed) return;
-        if (str instanceof Buffer) str = '' + str;
         if (!str || str.length === 0) return;
 
-        var newLines = str.split(nlRegexp);
+        var newLines = ('' + str).split(nlRegexp);
 
         if (newLines.length === 1) {
           if (current !== null) {
-            current = current + newLines.shift();
+            current = current + newLines.shift()!;
           } else {
-            current = newLines.shift();
+            current = newLines.shift()!;
           }
         } else {
           if (current !== null) {
-            current = current + newLines.shift();
+            current = current + newLines.shift()!;
             emit(current);
             lines.push(current);
           }
 
-          current = newLines.pop();
+          current = newLines.pop()!;
 
           newLines.forEach(function(l) {
             emit(l);
@@ -453,3 +464,5 @@ var utils = module.exports = {
     };
   }
 };
+
+export = utils;

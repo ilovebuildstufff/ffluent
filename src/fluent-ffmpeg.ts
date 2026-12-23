@@ -1,12 +1,30 @@
-/*jshint node:true*/
-'use strict';
+import path = require('path');
+import util = require('util');
+import type { Readable } from 'stream';
+import type Ffmpeg = require('../index');
+import type { Command, Output } from './types';
+import { EventEmitter } from 'events';
 
-var path = require('path');
-var util = require('util');
-var EventEmitter = require('events').EventEmitter;
+import utils = require('./utils');
+import addInputs = require('./options/inputs');
+import addAudio = require('./options/audio');
+import addVideo = require('./options/video');
+import addVideosize = require('./options/videosize');
+import addOutput = require('./options/output');
+import addCustom = require('./options/custom');
+import addMisc = require('./options/misc');
+import addProcessor = require('./processor');
+import addCapabilities = require('./capabilities');
+import addFfprobe = require('./ffprobe');
+import addRecipes = require('./recipes');
 
-var utils = require('./utils');
-var ARGLISTS = ['_global', '_audio', '_audioFilters', '_video', '_videoFilters', '_sizeFilters', '_complexFilters'];
+// Can be called with or without 'new'
+interface FfmpegCommandConstructor extends Omit<typeof Ffmpeg, 'FfmpegCommand'> {
+  (input?: string | Readable | Ffmpeg.FfmpegCommandOptions, options?: Ffmpeg.FfmpegCommandOptions): Command;
+  new(input?: string | Readable | Ffmpeg.FfmpegCommandOptions, options?: Ffmpeg.FfmpegCommandOptions): Command;
+  prototype: Command;
+  FfmpegCommand: FfmpegCommandConstructor;
+}
 
 
 /**
@@ -28,13 +46,13 @@ var ARGLISTS = ['_global', '_audio', '_audioFilters', '_video', '_videoFilters',
  * @param {Number} [options.timeout=<no timeout>] ffmpeg processing timeout in seconds
  * @param {String|ReadableStream} [options.source=<no input>] alias for the `input` parameter
  */
-function FfmpegCommand(input, options) {
+var FfmpegCommand: FfmpegCommandConstructor = function(this: Command | void, input?: any, options?: any) {
   // Make 'new' optional
   if (!(this instanceof FfmpegCommand)) {
     return new FfmpegCommand(input, options);
   }
 
-  EventEmitter.call(this);
+  (EventEmitter as any).call(this);
 
   if (typeof input === 'object' && !('readable' in input)) {
     // Options object passed directly
@@ -53,13 +71,11 @@ function FfmpegCommand(input, options) {
 
   // Add target-less output for backwards compatibility
   this._outputs = [];
-  this.output();
+  this.output(undefined!);
 
   // Create argument lists
-  var self = this;
-  ['_global', '_complexFilters'].forEach(function(prop) {
-    self[prop] = utils.args();
-  });
+  this._global = utils.args();
+  this._complexFilters = utils.args();
 
   // Set default option values
   options.stdoutLines = 'stdoutLines' in options ? options.stdoutLines : 100;
@@ -76,9 +92,11 @@ function FfmpegCommand(input, options) {
     warn: function() {},
     error: function() {}
   };
-}
+} as any;
 util.inherits(FfmpegCommand, EventEmitter);
-module.exports = FfmpegCommand;
+
+// The types have always listed the class under this name
+FfmpegCommand.FfmpegCommand = FfmpegCommand;
 
 
 /**
@@ -109,9 +127,8 @@ module.exports = FfmpegCommand;
  * @method FfmpegCommand#clone
  * @return FfmpegCommand
  */
-FfmpegCommand.prototype.clone = function() {
+FfmpegCommand.prototype.clone = function(this: Command) {
   var clone = new FfmpegCommand();
-  var self = this;
 
   // Clone options and logger
   clone.options = this.options;
@@ -121,6 +138,8 @@ FfmpegCommand.prototype.clone = function() {
   clone._inputs = this._inputs.map(function(input) {
     return {
       source: input.source,
+      isFile: input.isFile,
+      isStream: input.isStream,
       options: input.options.clone()
     };
   });
@@ -129,18 +148,19 @@ FfmpegCommand.prototype.clone = function() {
   if ('target' in this._outputs[0]) {
     // We have outputs set, don't clone them and create first output
     clone._outputs = [];
-    clone.output();
+    clone.output(undefined!);
   } else {
     // No outputs set, clone first output options
-    clone._outputs = [
-      clone._currentOutput = {
-        flags: {}
-      }
-    ];
-
-    ['audio', 'audioFilters', 'video', 'videoFilters', 'sizeFilters', 'options'].forEach(function(key) {
-      clone._currentOutput[key] = self._currentOutput[key].clone();
-    });
+    var output: Output = {
+      flags: {},
+      audio: this._currentOutput.audio.clone(),
+      audioFilters: this._currentOutput.audioFilters.clone(),
+      video: this._currentOutput.video.clone(),
+      videoFilters: this._currentOutput.videoFilters.clone(),
+      sizeFilters: this._currentOutput.sizeFilters.clone(),
+      options: this._currentOutput.options.clone()
+    };
+    clone._outputs = [clone._currentOutput = output];
 
     if (this._currentOutput.sizeData) {
       clone._currentOutput.sizeData = {};
@@ -151,9 +171,8 @@ FfmpegCommand.prototype.clone = function() {
   }
 
   // Clone argument lists
-  ['_global', '_complexFilters'].forEach(function(prop) {
-    clone[prop] = self[prop].clone();
-  });
+  clone._global = this._global.clone();
+  clone._complexFilters = this._complexFilters.clone();
 
   return clone;
 };
@@ -161,66 +180,68 @@ FfmpegCommand.prototype.clone = function() {
 
 /* Add methods from options submodules */
 
-require('./options/inputs')(FfmpegCommand.prototype);
-require('./options/audio')(FfmpegCommand.prototype);
-require('./options/video')(FfmpegCommand.prototype);
-require('./options/videosize')(FfmpegCommand.prototype);
-require('./options/output')(FfmpegCommand.prototype);
-require('./options/custom')(FfmpegCommand.prototype);
-require('./options/misc')(FfmpegCommand.prototype);
+addInputs(FfmpegCommand.prototype);
+addAudio(FfmpegCommand.prototype);
+addVideo(FfmpegCommand.prototype);
+addVideosize(FfmpegCommand.prototype);
+addOutput(FfmpegCommand.prototype);
+addCustom(FfmpegCommand.prototype);
+addMisc(FfmpegCommand.prototype);
 
 
 /* Add processor methods */
 
-require('./processor')(FfmpegCommand.prototype);
+addProcessor(FfmpegCommand.prototype);
 
 
 /* Add capabilities methods */
 
-require('./capabilities')(FfmpegCommand.prototype);
+addCapabilities(FfmpegCommand.prototype);
 
-FfmpegCommand.setFfmpegPath = function(path) {
-  (new FfmpegCommand()).setFfmpegPath(path);
+FfmpegCommand.setFfmpegPath = function(path: string) {
+  return (new FfmpegCommand()).setFfmpegPath(path);
 };
 
-FfmpegCommand.setFfprobePath = function(path) {
-  (new FfmpegCommand()).setFfprobePath(path);
+FfmpegCommand.setFfprobePath = function(path: string) {
+  return (new FfmpegCommand()).setFfprobePath(path);
 };
 
-FfmpegCommand.setFlvtoolPath = function(path) {
-  (new FfmpegCommand()).setFlvtoolPath(path);
+FfmpegCommand.setFlvtoolPath = function(path: string) {
+  return (new FfmpegCommand()).setFlvtoolPath(path);
 };
 
 FfmpegCommand.availableFilters =
-FfmpegCommand.getAvailableFilters = function(callback) {
+FfmpegCommand.getAvailableFilters = function(callback: Ffmpeg.FiltersCallback) {
   (new FfmpegCommand()).availableFilters(callback);
 };
 
 FfmpegCommand.availableCodecs =
-FfmpegCommand.getAvailableCodecs = function(callback) {
+FfmpegCommand.getAvailableCodecs = function(callback: Ffmpeg.CodecsCallback) {
   (new FfmpegCommand()).availableCodecs(callback);
 };
 
 FfmpegCommand.availableFormats =
-FfmpegCommand.getAvailableFormats = function(callback) {
+FfmpegCommand.getAvailableFormats = function(callback: Ffmpeg.FormatsCallback) {
   (new FfmpegCommand()).availableFormats(callback);
 };
 
 FfmpegCommand.availableEncoders =
-FfmpegCommand.getAvailableEncoders = function(callback) {
+FfmpegCommand.getAvailableEncoders = function(callback: Ffmpeg.EncodersCallback) {
   (new FfmpegCommand()).availableEncoders(callback);
 };
 
 
 /* Add ffprobe methods */
 
-require('./ffprobe')(FfmpegCommand.prototype);
+addFfprobe(FfmpegCommand.prototype);
 
-FfmpegCommand.ffprobe = function(file) {
+FfmpegCommand.ffprobe = function(file: string, ...args: any[]) {
   var instance = new FfmpegCommand(file);
-  instance.ffprobe.apply(instance, Array.prototype.slice.call(arguments, 1));
+  (instance.ffprobe as (...args: any[]) => void)(...args);
 };
 
 /* Add processing recipes */
 
-require('./recipes')(FfmpegCommand.prototype);
+addRecipes(FfmpegCommand.prototype);
+
+export = FfmpegCommand;

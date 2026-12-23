@@ -1,0 +1,32 @@
+// Checked by the TypeScript compiler only, never run
+import ffmpeg = require('../..');
+import { PassThrough } from 'stream';
+
+const command: ffmpeg.FfmpegCommand = ffmpeg('in.mp4', { timeout: 60, cwd: '/tmp' });
+
+command
+  .size('1080x1920')
+  .autopad('white')
+  .audioFilters({ filter: 'volume', options: '0.5' })
+  .videoFilters('hflip', { filter: 'vflip' })
+  .videoFilters(['hflip', { filter: 'fade', options: ['in', '0', '30'] }])
+  .outputOptions('-crf 18')
+  .outputOptions(['-preset', 'slow'])
+  .on('start', line => line.toUpperCase())
+  .on('progress', progress => progress.timemark.length)
+  .on('error', (error, stdout, stderr) => [error.message, stdout?.length, stderr?.length])
+  .on('end', () => {})
+  .save('out.mp4');
+
+command.kill();
+command.renice();
+command.pipe(new PassThrough(), { end: true });
+new ffmpeg.FfmpegCommand('in.mp4').run();
+
+ffmpeg.ffprobe('in.mp4', (err, data) => data.streams[0].codec_type);
+ffmpeg.getAvailableFilters((err, filters) => filters.anull.multipleInputs === false);
+
+// @ts-expect-error: the size must be a string
+command.size(1080);
+// @ts-expect-error: there is no such method
+command.sise('50%');

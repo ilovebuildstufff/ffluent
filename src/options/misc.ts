@@ -1,13 +1,11 @@
-/*jshint node:true*/
-'use strict';
-
-var path = require('path');
+import type { Command } from '../types';
+import path = require('path');
 
 /*
  *! Miscellaneous methods
  */
 
-module.exports = function(proto) {
+export = function(proto: Command) {
   /**
    * Use preset
    *
@@ -22,8 +20,9 @@ module.exports = function(proto) {
     if (typeof preset === 'function') {
       preset(this);
     } else {
+      var modulePath: string | undefined;
       try {
-        var modulePath = path.join(this.options.presets, preset);
+        modulePath = path.join(this.options.presets, preset);
         var module = require(modulePath);
 
         if (typeof module.load === 'function') {
@@ -32,7 +31,7 @@ module.exports = function(proto) {
           throw new Error('preset ' + modulePath + ' has no load() function');
         }
       } catch (err) {
-        throw new Error('preset ' + modulePath + ' could not be loaded: ' + err.message);
+        throw new Error('preset ' + modulePath + ' could not be loaded: ' + (err as Error).message);
       }
     }
 

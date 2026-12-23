@@ -1,14 +1,12 @@
-/*jshint node:true*/
-'use strict';
-
-var utils = require('../utils');
+import type { Command } from '../types';
+import utils = require('../utils');
 
 
 /*
  *! Custom options methods
  */
 
-module.exports = function(proto) {
+export = function(proto: Command) {
   /**
    * Add custom input option(s)
    *
@@ -54,7 +52,7 @@ module.exports = function(proto) {
       options = [options];
     }
 
-    this._currentInput.options(options.reduce(function(options, option) {
+    this._currentInput.options(options.reduce(function(options: string[], option: string) {
       var split = String(option).split(' ');
 
       if (doSplit && split.length === 2) {
@@ -109,7 +107,7 @@ module.exports = function(proto) {
       options = [options];
     }
 
-    this._currentOutput.options(options.reduce(function(options, option) {
+    this._currentOutput.options(options.reduce(function(options: string[], option: string) {
       var split = String(option).split(' ');
 
       if (doSplit && split.length === 2) {

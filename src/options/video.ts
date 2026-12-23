@@ -1,14 +1,12 @@
-/*jshint node:true*/
-'use strict';
-
-var utils = require('../utils');
+import type { Command } from '../types';
+import utils = require('../utils');
 
 
 /*
  *! Video-related methods
  */
 
-module.exports = function(proto) {
+export = function(proto: Command) {
   /**
    * Disable video in the output
    *

@@ -1,7 +1,9 @@
+import type { FfmpegCommand } from '../../index';
+
 /*jshint node:true */
 'use strict';
 
-exports.load = function(ffmpeg) {
+export function load(ffmpeg: FfmpegCommand) {
   ffmpeg
     .format('flv')
     .flvmeta()
@@ -13,4 +15,4 @@ exports.load = function(ffmpeg) {
     .audioCodec('aac')
     .audioFrequency(22050)
     .audioChannels(2);
-};
+}

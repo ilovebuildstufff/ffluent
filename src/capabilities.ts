@@ -1,11 +1,12 @@
-/*jshint node:true*/
-'use strict';
-
-var fs = require('fs');
-var path = require('path');
-var async = require('async');
-var utils = require('./utils');
-var parsers = require('./capability-parsers');
+import type {
+  Codec, Codecs, CodecsCallback, Encoders, EncodersCallback, Filters, FiltersCallback, Formats, FormatsCallback
+} from '../index';
+import type { Command, DoneCallback } from './types';
+import fs = require('fs');
+import path = require('path');
+import flow = require('./flow');
+import utils = require('./utils');
+import parsers = require('./capability-parsers');
 
 /*
  *! Capability helpers
@@ -16,11 +17,20 @@ var ffCodecRegexp = /^\s*([D\.])([E\.])([VAS])([I\.])([L\.])([S\.]) ([^ ]+) +(.*
 var ffEncodersRegexp = /\(encoders:([^\)]+)\)/;
 var ffDecodersRegexp = /\(decoders:([^\)]+)\)/;
 var encodersRegexp = /^\s*([VAS\.])([F\.])([S\.])([X\.])([B\.])([D\.]) ([^ ]+) +(.*)$/;
+var codecTypes: Record<string, string> = { 'V': 'video', 'A': 'audio', 'S': 'subtitle' };
 var lineBreakRegexp = /\r\n|\r|\n/;
 
-var cache = {};
+var cache: {
+  ffmpegPath?: string;
+  ffprobePath?: string;
+  flvtoolPath?: string;
+  filters?: Filters;
+  codecs?: Codecs;
+  encoders?: Encoders;
+  formats?: Formats;
+} = {};
 
-module.exports = function(proto) {
+export = function(proto: Command) {
   /**
    * Manually define the ffmpeg binary full path.
    *
@@ -86,10 +96,10 @@ module.exports = function(proto) {
    */
   proto._getFfmpegPath = function(callback) {
     if ('ffmpegPath' in cache) {
-      return callback(null, cache.ffmpegPath);
+      return callback(null, cache.ffmpegPath!);
     }
 
-    async.waterfall([
+    flow.waterfall([
       // Try FFMPEG_PATH
       function(cb) {
         if (process.env.FFMPEG_PATH) {
@@ -117,7 +127,7 @@ module.exports = function(proto) {
       }
     ], function(err, ffmpeg) {
       if (err) {
-        callback(err);
+        callback(err, '');
       } else {
         callback(null, cache.ffmpegPath = (ffmpeg || ''));
       }
@@ -140,10 +150,10 @@ module.exports = function(proto) {
     var self = this;
 
     if ('ffprobePath' in cache) {
-      return callback(null, cache.ffprobePath);
+      return callback(null, cache.ffprobePath!);
     }
 
-    async.waterfall([
+    flow.waterfall([
       // Try FFPROBE_PATH
       function(cb) {
         if (process.env.FFPROBE_PATH) {
@@ -188,7 +198,7 @@ module.exports = function(proto) {
       }
     ], function(err, ffprobe) {
       if (err) {
-        callback(err);
+        callback(err, '');
       } else {
         callback(null, cache.ffprobePath = (ffprobe || ''));
       }
@@ -208,10 +218,10 @@ module.exports = function(proto) {
    */
    proto._getFlvtoolPath = function(callback) {
     if ('flvtoolPath' in cache) {
-      return callback(null, cache.flvtoolPath);
+      return callback(null, cache.flvtoolPath!);
     }
 
-    async.waterfall([
+    flow.waterfall([
       // Try FLVMETA_PATH
       function(cb) {
         if (process.env.FLVMETA_PATH) {
@@ -261,7 +271,7 @@ module.exports = function(proto) {
       },
     ], function(err, flvtool) {
       if (err) {
-        callback(err);
+        callback(err, '');
       } else {
         callback(null, cache.flvtoolPath = (flvtool || ''));
       }
@@ -295,17 +305,17 @@ module.exports = function(proto) {
    * @param {FfmpegCommand~filterCallback} callback callback function
    */
   proto.availableFilters =
-  proto.getAvailableFilters = function(callback) {
+  proto.getAvailableFilters = function(callback: FiltersCallback) {
     if ('filters' in cache) {
-      return callback(null, cache.filters);
+      return callback(null!, cache.filters!);
     }
 
     this._spawnFfmpeg(['-filters'], { captureStdout: true, stdoutLines: 0 }, function (err, stdoutRing) {
       if (err) {
-        return callback(err);
+        return callback(err, undefined!);
       }
 
-      callback(null, cache.filters = parsers.parseFilters(stdoutRing.get()));
+      callback(null!, cache.filters = parsers.parseFilters(stdoutRing.get()));
     });
   };
 
@@ -333,25 +343,25 @@ module.exports = function(proto) {
    * @param {FfmpegCommand~codecCallback} callback callback function
    */
   proto.availableCodecs =
-  proto.getAvailableCodecs = function(callback) {
+  proto.getAvailableCodecs = function(callback: CodecsCallback) {
     if ('codecs' in cache) {
-      return callback(null, cache.codecs);
+      return callback(null!, cache.codecs!);
     }
 
     this._spawnFfmpeg(['-codecs'], { captureStdout: true, stdoutLines: 0 }, function(err, stdoutRing) {
       if (err) {
-        return callback(err);
+        return callback(err, undefined!);
       }
 
       var stdout = stdoutRing.get();
       var lines = stdout.split(lineBreakRegexp);
-      var data = {};
+      var data: Codecs = {};
 
       lines.forEach(function(line) {
         var match = line.match(avCodecRegexp);
         if (match && match[7] !== '=') {
           data[match[7]] = {
-            type: { 'V': 'video', 'A': 'audio', 'S': 'subtitle' }[match[3]],
+            type: codecTypes[match[3]],
             description: match[8],
             canDecode: match[1] === 'D',
             canEncode: match[2] === 'E',
@@ -363,8 +373,8 @@ module.exports = function(proto) {
 
         match = line.match(ffCodecRegexp);
         if (match && match[7] !== '=') {
-          var codecData = data[match[7]] = {
-            type: { 'V': 'video', 'A': 'audio', 'S': 'subtitle' }[match[3]],
+          var codecData: Codec = data[match[7]] = {
+            type: codecTypes[match[3]],
             description: match[8],
             canDecode: match[1] === 'D',
             canEncode: match[2] === 'E',
@@ -373,21 +383,21 @@ module.exports = function(proto) {
             isLossless: match[6] === 'S'
           };
 
-          var encoders = codecData.description.match(ffEncodersRegexp);
-          encoders = encoders ? encoders[1].trim().split(' ') : [];
+          var encodersMatch = codecData.description.match(ffEncodersRegexp);
+          var encoders = encodersMatch ? encodersMatch[1].trim().split(' ') : [];
 
-          var decoders = codecData.description.match(ffDecodersRegexp);
-          decoders = decoders ? decoders[1].trim().split(' ') : [];
+          var decodersMatch = codecData.description.match(ffDecodersRegexp);
+          var decoders = decodersMatch ? decodersMatch[1].trim().split(' ') : [];
 
           if (encoders.length || decoders.length) {
-            var coderData = {};
+            // canEncode and canDecode are only set when true
+            var coderData: any = {};
             utils.copy(codecData, coderData);
             delete coderData.canEncode;
             delete coderData.canDecode;
 
             encoders.forEach(function(name) {
-              data[name] = {};
-              utils.copy(coderData, data[name]);
+              data[name] = Object.assign({}, coderData);
               data[name].canEncode = true;
             });
 
@@ -395,8 +405,7 @@ module.exports = function(proto) {
               if (name in data) {
                 data[name].canDecode = true;
               } else {
-                data[name] = {};
-                utils.copy(coderData, data[name]);
+                data[name] = Object.assign({}, coderData);
                 data[name].canDecode = true;
               }
             });
@@ -404,7 +413,7 @@ module.exports = function(proto) {
         }
       });
 
-      callback(null, cache.codecs = data);
+      callback(null!, cache.codecs = data);
     });
   };
 
@@ -435,25 +444,25 @@ module.exports = function(proto) {
    * @param {FfmpegCommand~encodersCallback} callback callback function
    */
   proto.availableEncoders =
-  proto.getAvailableEncoders = function(callback) {
+  proto.getAvailableEncoders = function(callback: EncodersCallback) {
     if ('encoders' in cache) {
-      return callback(null, cache.encoders);
+      return callback(null!, cache.encoders!);
     }
 
     this._spawnFfmpeg(['-encoders'], { captureStdout: true, stdoutLines: 0 }, function(err, stdoutRing) {
       if (err) {
-        return callback(err);
+        return callback(err, undefined!);
       }
 
       var stdout = stdoutRing.get();
       var lines = stdout.split(lineBreakRegexp);
-      var data = {};
+      var data: Encoders = {};
 
       lines.forEach(function(line) {
         var match = line.match(encodersRegexp);
         if (match && match[7] !== '=') {
           data[match[7]] = {
-            type: { 'V': 'video', 'A': 'audio', 'S': 'subtitle' }[match[1]],
+            type: codecTypes[match[1]],
             description: match[8],
             frameMT: match[2] === 'F',
             sliceMT: match[3] === 'S',
@@ -464,7 +473,7 @@ module.exports = function(proto) {
         }
       });
 
-      callback(null, cache.encoders = data);
+      callback(null!, cache.encoders = data);
     });
   };
 
@@ -491,18 +500,18 @@ module.exports = function(proto) {
    * @param {FfmpegCommand~formatCallback} callback callback function
    */
   proto.availableFormats =
-  proto.getAvailableFormats = function(callback) {
+  proto.getAvailableFormats = function(callback: FormatsCallback) {
     if ('formats' in cache) {
-      return callback(null, cache.formats);
+      return callback(null!, cache.formats!);
     }
 
     // Run ffmpeg -formats
     this._spawnFfmpeg(['-formats'], { captureStdout: true, stdoutLines: 0 }, function (err, stdoutRing) {
       if (err) {
-        return callback(err);
+        return callback(err, undefined!);
       }
 
-      callback(null, cache.formats = parsers.parseFormats(stdoutRing.get()));
+      callback(null!, cache.formats = parsers.parseFormats(stdoutRing.get()));
     });
   };
 
@@ -516,9 +525,9 @@ module.exports = function(proto) {
    * @param {Function} callback callback with signature (err)
    * @private
    */
-  proto._checkCapabilities = function(callback) {
+  proto._checkCapabilities = function(callback: DoneCallback) {
     var self = this;
-    async.waterfall([
+    flow.waterfall([
       // Get available formats
       function(cb) {
         self.availableFormats(cb);
@@ -530,11 +539,11 @@ module.exports = function(proto) {
 
         // Output format(s)
         unavailable = self._outputs
-          .reduce(function(fmts, output) {
+          .reduce(function(fmts: string[], output) {
             var format = output.options.find('-f', 1);
             if (format) {
               if (!(format[0] in formats) || !(formats[format[0]].canMux)) {
-                fmts.push(format);
+                fmts.push(format[0]);
               }
             }
 
@@ -549,7 +558,7 @@ module.exports = function(proto) {
 
         // Input format(s)
         unavailable = self._inputs
-          .reduce(function(fmts, input) {
+          .reduce(function(fmts: string[], input) {
             var format = input.options.find('-f', 1);
             if (format) {
               if (!(format[0] in formats) || !(formats[format[0]].canDemux)) {
@@ -579,7 +588,7 @@ module.exports = function(proto) {
         var unavailable;
 
         // Audio codec(s)
-        unavailable = self._outputs.reduce(function(cdcs, output) {
+        unavailable = self._outputs.reduce(function(cdcs: string[], output) {
           var acodec = output.audio.find('-acodec', 1);
           if (acodec && acodec[0] !== 'copy') {
             if (!(acodec[0] in encoders) || encoders[acodec[0]].type !== 'audio') {
@@ -597,7 +606,7 @@ module.exports = function(proto) {
         }
 
         // Video codec(s)
-        unavailable = self._outputs.reduce(function(cdcs, output) {
+        unavailable = self._outputs.reduce(function(cdcs: string[], output) {
           var vcodec = output.video.find('-vcodec', 1);
           if (vcodec && vcodec[0] !== 'copy') {
             if (!(vcodec[0] in encoders) || encoders[vcodec[0]].type !== 'video') {

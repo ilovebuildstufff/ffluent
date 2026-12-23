@@ -1230,6 +1230,21 @@ describe('Processor', function() {
   });
 
   describe('Errors', function() {
+    it('should report an error when ffmpeg cannot be started', function(done) {
+      // Load capabilities first, so that the command below is the first thing to fail
+      FfmpegCommand.getAvailableEncoders(() => FfmpegCommand.getAvailableFormats(() => {
+        new FfmpegCommand({ source: this.testfile, cwd: path.join(__dirname, 'no-such-directory') })
+          .on('error', function(err) {
+            err.message.should.match(/ENOENT/);
+            done();
+          })
+          .on('end', function() {
+            done(new Error('end was called, expected an error'));
+          })
+          .saveToFile('will-not-be-created.avi');
+      }));
+    });
+
     it('should report an error when ffmpeg has been killed', function(done) {
       this.timeout(10000);
 

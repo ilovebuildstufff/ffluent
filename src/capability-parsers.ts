@@ -1,5 +1,4 @@
-/*jshint node:true*/
-'use strict';
+import type { Filters, Formats } from '../index';
 
 /*
  *! Parsers for the lists printed by ffmpeg -filters and ffmpeg -formats
@@ -14,21 +13,21 @@ var formatRegexp = /^ ([D ])([E ])[d ]? +([^ ]+) +(.*)$/;
 // Each side of the arrow has one letter per stream, 'N' if that varies, or '|' if there is none.
 var filterRegexp = /^(?: [T.][S.][C.]? )?([^ ]+) +([^ ]+)->([^ ]+) +(.*)$/;
 
-var streamTypes = { A: 'audio', V: 'video', N: 'dynamic', '|': 'none' };
+var streamTypes: Record<string, string> = { A: 'audio', V: 'video', N: 'dynamic', '|': 'none' };
 
-function streamType(streams) {
+function streamType(streams: string) {
   var isMixed = streams.split('').some(function(letter) { return letter !== streams[0]; });
   return isMixed ? 'mixed' : streamTypes[streams[0]];
 }
 
-function hasMultiple(streams) {
+function hasMultiple(streams: string) {
   return streams === 'N' || streams.length > 1;
 }
 
-module.exports = {
-  parseFilters: function(stdout) {
+export = {
+  parseFilters: function(stdout: string) {
     var lines = stdout.split(lineBreakRegexp);
-    var data = {};
+    var data: Filters = {};
 
     lines.forEach(function(line) {
       var match = line.match(filterRegexp);
@@ -46,12 +45,12 @@ module.exports = {
     return data;
   },
 
-  parseFormats: function(stdout) {
+  parseFormats: function(stdout: string) {
     var lines = stdout.split(lineBreakRegexp);
-    var data = {};
+    var data: Formats = {};
 
     lines.forEach(function(line) {
-      var match = line.match(formatRegexp);
+      const match = line.match(formatRegexp);
       if (match) {
         match[3].split(',').forEach(function(format) {
           if (!(format in data)) {
