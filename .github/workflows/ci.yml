@@ -12,6 +12,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     name: ${{ matrix.os }}, ffmpeg ${{ matrix.ffmpeg }}, Node ${{ matrix.node }}
@@ -61,4 +65,10 @@ jobs:
       - run: ffmpeg -version
 
       - run: npm ci
-      - run: npm test
+      - run: npm test 2>&1 | tee test.log
+      - name: Show the failed tests on the summary page
+        if: failure() && hashFiles('test.log') != ''
+        run: |
+          text=$(grep -A 200 -E '^ *[0-9]+ failing|error TS|npm error' test.log | head -c 3500 || true)
+          text=${text//'%'/'%25'}; text=${text//$'\r'/}; text=${text//$'\n'/'%0A'}
+          echo "::error title=Failed tests::$text"
