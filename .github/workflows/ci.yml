@@ -54,8 +54,16 @@ jobs:
         if: matrix.ffmpeg == 'development'
         run: |
           mkdir "$RUNNER_TEMP/ffmpeg"
-          curl -fsSL https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz |
-            tar xJ --strip-components=1 -C "$RUNNER_TEMP/ffmpeg"
+          cd "$RUNNER_TEMP"
+          builds=https://github.com/FFmpeg-Builds/FFmpeg-Builds
+          # The files of the "latest" release are sometimes missing, so take the newest daily build that is complete
+          for tag in $(git ls-remote --tags --refs $builds 'autobuild-*' | sed 's|.*/||' | sort -r | head -3); do
+            sum=$(curl -fsSL $builds/releases/download/$tag/checksums.sha256 | grep -E ' \*?ffmpeg-N-[^ ]*-linux64-gpl\.tar\.xz$') || continue
+            file=${sum##* }; file=${file#\*}
+            curl -fsSL -o ffmpeg.tar.xz $builds/releases/download/$tag/$file || continue
+            echo "${sum%% *}  ffmpeg.tar.xz" | sha256sum -c && break
+          done
+          tar xJf ffmpeg.tar.xz --strip-components=1 -C ffmpeg
           echo "$RUNNER_TEMP/ffmpeg/bin" >> "$GITHUB_PATH"
       - name: Install ffmpeg on Windows
         if: runner.os == 'Windows'
