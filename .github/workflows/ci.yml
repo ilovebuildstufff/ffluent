@@ -16,6 +16,7 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# The Mac tests are in mac.yml
 jobs:
   test:
     name: ${{ matrix.os }}, ffmpeg ${{ matrix.ffmpeg }}, Node ${{ matrix.node }}
@@ -33,8 +34,6 @@ jobs:
           - { os: ubuntu-24.04, ffmpeg: '6.1', node: 26 }
           - { os: ubuntu-22.04, ffmpeg: '4.4', node: 24 }
           - { os: ubuntu-24.04, ffmpeg: development, node: 24 }
-          # Homebrew no longer has a ready ffmpeg for Intel, and building it takes too long
-          - { os: macos-latest, ffmpeg: latest, node: 24 }
           - { os: windows-latest, ffmpeg: latest, node: 24 }
     env:
       FLVTOOL2_PRESENT: 'no'
@@ -58,9 +57,6 @@ jobs:
           curl -fsSL https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz |
             tar xJ --strip-components=1 -C "$RUNNER_TEMP/ffmpeg"
           echo "$RUNNER_TEMP/ffmpeg/bin" >> "$GITHUB_PATH"
-      - name: Install ffmpeg on Mac
-        if: runner.os == 'macOS'
-        run: brew install ffmpeg
       - name: Install ffmpeg on Windows
         if: runner.os == 'Windows'
         run: choco install ffmpeg -y --no-progress
