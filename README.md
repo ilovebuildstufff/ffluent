@@ -23,7 +23,7 @@ await ffmpeg('in.mp4').size('640x?').run({ to: 'out.mp4' });
 Change one line in your `package.json`, and leave your code as it is:
 
 ```json
-"fluent-ffmpeg": "npm:ffluent@^2.3.0"
+"fluent-ffmpeg": "npm:ffluent@^2.4.0"
 ```
 
 The [switching guide](doc/switching.md) covers types, packages that use fluent-ffmpeg themselves, and the few
