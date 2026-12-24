@@ -935,7 +935,7 @@ ffstream.on('data', function(chunk) {
 });
 ```
 
-MP4, MOV and similar formats can normally not be written to a stream.  For these, ffluent adds `-movflags +frag_keyframe+empty_moov+delay_moov`, unless you set your own fragment options.  Browsers and most players can play such a file.  Use a file or [`toBuffer()`](#tobufferoptions-get-the-output-as-a-buffer) if you need a normal one.
+MP4, MOV and similar formats can normally not be written to a stream.  For these, ffluent adds `-movflags +frag_keyframe+empty_moov+delay_moov`, unless you set your own fragment options.  Browsers and most players can play such a file.  Older ffmpeg versions, such as 4.4, play its sound about 0.02 seconds late.  Use a file or [`toBuffer()`](#tobufferoptions-get-the-output-as-a-buffer) if you need a normal one.
 
 Note: the `pipe()` method is actually syntactic sugar for calling both `output()` and `run()`.
 

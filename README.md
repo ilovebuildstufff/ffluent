@@ -44,9 +44,9 @@ ffmpeg.setFfmpegPath('/path/to/ffmpeg');
 ffmpeg.setFfprobePath('/path/to/ffprobe');
 ```
 
-The tests run on Linux with ffmpeg 4.4, 6.1 and the development version, and on Windows with a current ffmpeg, with
-Node.js 18 to 26. Mac is not fully tested yet, so please [report](.github/CONTRIBUTING.md#reporting-a-bug) anything that
-doesn't work.
+The tests run on Linux with ffmpeg 4.4, 6.1 and the development version, and on Windows and Mac (Apple Silicon) with a
+current ffmpeg, with Node.js 18 to 26. Please [report](.github/CONTRIBUTING.md#reporting-a-bug) anything that doesn't
+work.
 
 ## Running a command
 

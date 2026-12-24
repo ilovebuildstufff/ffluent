@@ -35,8 +35,9 @@ function boxes(data) {
   return names;
 }
 
-function frameHashes(file) {
-  var ran = childProcess.spawnSync('ffmpeg', ['-v', 'error', '-i', file, '-f', 'framemd5', '-'], { encoding: 'utf8' });
+function frameHashes(file, options) {
+  var args = ['-v', 'error', '-i', file].concat(options || [], '-f', 'framemd5', '-');
+  var ran = childProcess.spawnSync('ffmpeg', args, { encoding: 'utf8' });
   assert.strictEqual(ran.stderr, '');
   return ran.stdout;
 }
@@ -262,15 +263,15 @@ describe('Memory and streams', function() {
       var target = fs.createWriteStream(this.out);
       await ffmpeg(this.mp4).outputOptions('-c copy').format('mp4').run({ to: target });
 
-      // The last sound frame of a stream is not shortened, so compare everything else, with the times
-      function content(file) {
-        return frameHashes(file).match(/^[01],.*$/gm).map(function(line) {
-          return line.split(/, */);
-        }).filter(function(frame, i, all) {
-          return frame[0] === '0' || all.slice(i + 1).some(function(next) { return next[0] === '1'; });
+      // Compare the encoded data: older ffmpeg versions (4.4) play the start of the sound in such files that they
+      // should skip.  The edit list ('elst') tells players to skip it, and keeps sound and picture in sync.
+      function packets(file) {
+        return frameHashes(file, ['-c', 'copy']).match(/^[01],.*$/gm).map(function(line) {
+          return line[0] + line.split(/, */)[5];
         });
       }
-      assert.deepStrictEqual(content(this.out), content(this.mp4));
+      assert.deepStrictEqual(packets(this.out).sort(), packets(this.mp4).sort());
+      assert(fs.readFileSync(this.out).includes('elst'));
     });
 
     it('should keep other movflags, and not change own fragment settings', function() {
