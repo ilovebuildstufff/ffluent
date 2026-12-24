@@ -1,6 +1,7 @@
 import childProcess = require('child_process');
 import os = require('os');
 import path = require('path');
+import { types } from 'util';
 import type { Socket } from 'net';
 import type { FilterSpecification } from '../index';
 import type { ArgList, Callback, Command, LinesRing } from './types';
@@ -158,6 +159,20 @@ var utils = {
    */
   exitSignal: function(proc: childProcess.ChildProcess, code: number | null, signal: NodeJS.Signals | null) {
     return signal || (code === 1 && killSignals.get(proc)) || null;
+  },
+
+
+  /**
+   * Check for data in memory
+   *
+   * This does not use 'instanceof', because test runners such as Jest have their own ArrayBuffer.
+   *
+   * @param {any} value
+   * @return {Boolean} true for a Buffer, other typed arrays and an ArrayBuffer
+   * @private
+   */
+  isData: function(value: unknown): value is NodeJS.ArrayBufferView | ArrayBuffer {
+    return ArrayBuffer.isView(value) || types.isAnyArrayBuffer(value);
   },
 
 
@@ -446,11 +461,65 @@ var utils = {
       // calculate percent progress using duration
       if (command._ffprobeData && command._ffprobeData.format && command._ffprobeData.format.duration) {
         var duration = Number(command._ffprobeData.format.duration);
-        if (!isNaN(duration))
-          ret.percent = (utils.timemarkToSeconds(ret.timemark) / duration) * 100;
+        if (!isNaN(duration)) {
+          var part = utils.partDuration(command, duration);
+          ret.percent = (utils.timemarkToSeconds(ret.timemark) / (part || duration)) * 100;
+
+          // The last frame can end a little after the requested time
+          if (part && ret.percent > 100) {
+            ret.percent = 100;
+          }
+        }
       }
       command.emit('progress', ret);
     }
+  },
+
+
+  /**
+   * Get the duration of the output when a command only uses a part of the input
+   *
+   * @param {FfmpegCommand} command
+   * @param {Number} duration duration of the first input
+   * @return {Number|null} duration in seconds, or null when the whole input is used or when this is not known
+   * @private
+   */
+  partDuration: function(command: Command, duration: number): number | null {
+    // Get the last value of a time option, or undefined when it is not set
+    function time(args: any[], name: string) {
+      var index = args.lastIndexOf(name);
+      return index === -1 ? undefined : utils.timemarkToSeconds(args[index + 1]);
+    }
+
+    function cut(available: number, args: any[]) {
+      var start = time(args, '-ss') || 0;
+      var length = time(args, '-t');
+      var end = time(args, '-to');
+
+      if (length === undefined && end !== undefined) {
+        length = end - start;
+      }
+
+      return Math.min(available - start, length === undefined ? Infinity : length);
+    }
+
+    // These change what the times mean, or make the output longer than the input
+    var inputArgs = command._inputs[0].options.get();
+    var isUnusual = ['-sseof', '-loop', '-stream_loop', '-itsoffset', '-copyts'].some(function(name) {
+      return inputArgs.concat(command._global.get()).indexOf(name) !== -1;
+    });
+
+    if (isUnusual || command._inputs.length > 1) {
+      return null;
+    }
+
+    // ffmpeg reports the time of the output that has got furthest
+    var available = cut(duration, inputArgs);
+    var longest = Math.max(...command._outputs.map(function(output) {
+      return cut(available, output.options.get());
+    }));
+
+    return longest > 0 && longest < duration ? longest : null;
   },
 
 

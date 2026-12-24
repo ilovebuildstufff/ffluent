@@ -1,6 +1,9 @@
+import type { Readable } from 'stream';
 import type { FfprobeData } from '../index';
 import type { Command, Input } from './types';
 import { spawn } from 'child_process';
+import tempFiles = require('./temp-files');
+import utils = require('./utils');
 
 
 function legacyTag(key: string) { return key.match(/^TAG:/); }
@@ -98,10 +101,14 @@ export = function(proto: Command) {
     // the last argument should be the callback
     var callback: (err: Error | null, data?: FfprobeData) => void = args[args.length - 1];
 
+    var usesTempFile = false;
     var ended = false
     function handleCallback(err: Error | null, data?: FfprobeData) {
       if (!ended) {
         ended = true;
+        if (usesTempFile) {
+          tempFiles.release(input);
+        }
         callback(err, data);
       }
     };
@@ -136,8 +143,15 @@ export = function(proto: Command) {
       }
     }
 
-    // Find ffprobe
-    this._getFfprobePath(function(err, path) {
+    // Data from memory needs a file, because ffprobe has to go back and forth in some formats
+    if (utils.isData(input.source) || input.temp) {
+      usesTempFile = true;
+      tempFiles.acquire(input).then(() => this._getFfprobePath(runFfprobe), handleCallback);
+    } else {
+      this._getFfprobePath(runFfprobe);
+    }
+
+    function runFfprobe(err: Error | null, path: string) {
       if (err) {
         return handleCallback(err);
       } else if (!path) {
@@ -150,11 +164,11 @@ export = function(proto: Command) {
       var stderrClosed = false;
 
       // Spawn ffprobe
-      var src = input.isStream ? 'pipe:0' : input.source as string;
+      var src = input.isStream ? 'pipe:0' : input.temp ? input.temp.path! : input.source as string;
       var ffprobe = spawn(path, ['-show_streams', '-show_format'].concat(options, src), {windowsHide: true});
 
-      if (typeof input.source !== 'string') {
-        var inputStream = input.source;
+      if (input.isStream) {
+        var inputStream = input.source as Readable;
 
         // Skip errors on stdin. These get thrown when ffprobe is complete and
         // there seems to be no way hook in and close stdin before it throws.
@@ -173,7 +187,7 @@ export = function(proto: Command) {
         inputStream.pipe(ffprobe.stdin);
       }
 
-      ffprobe.on('error', callback);
+      ffprobe.on('error', handleCallback);
 
       // Ensure we wait for captured streams to end before calling callback
       var exitError: Error | null = null;
@@ -257,6 +271,6 @@ export = function(proto: Command) {
         stderrClosed = true;
         handleExit();
       });
-    });
+    }
   };
 };

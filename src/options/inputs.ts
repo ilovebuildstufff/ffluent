@@ -12,13 +12,14 @@ export = function(proto: Command) {
    * Also switches "current input", that is the input that will be affected
    * by subsequent input-related methods.
    *
-   * Note: only one stream input is supported for now.
+   * Note: only one stream input is supported for now.  Data from memory is written to a temporary file while
+   * the command runs, so there can be any number of them.
    *
    * @method FfmpegCommand#input
    * @category Input
    * @aliases mergeAdd,addInput
    *
-   * @param {String|Readable} source input file path or readable stream
+   * @param {String|Readable|Uint8Array|ArrayBuffer} source input file path, readable stream, or a Buffer with the data
    * @return FfmpegCommand
    */
   proto.mergeAdd =
@@ -27,7 +28,9 @@ export = function(proto: Command) {
     var isFile = false;
     var isStream = false;
 
-    if (typeof source !== 'string') {
+    if (utils.isData(source)) {
+      source = ArrayBuffer.isView(source) ? source : new Uint8Array(source);
+    } else if (typeof source !== 'string') {
       if (!('readable' in source) || !(source.readable)) {
         throw new Error('Invalid input');
       }

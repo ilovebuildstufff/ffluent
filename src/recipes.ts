@@ -7,6 +7,7 @@ import fs = require('fs');
 import path = require('path');
 import { PassThrough } from 'stream';
 import flow = require('./flow');
+import tempFiles = require('./temp-files');
 import utils = require('./utils');
 
 
@@ -116,7 +117,8 @@ export = function(proto: Command) {
   proto.screenshot =
   proto.screenshots = function(configOrCount, folder) {
     var self = this;
-    var source = this._currentInput!.source;
+    var input = this._currentInput!;
+    var source = input.source;
 
     // Accept a number of screenshots instead of a config object
     var options = configOrCount || { count: 1 };
@@ -170,14 +172,40 @@ export = function(proto: Command) {
       }
     }
 
+    // Reading the metadata would use up a stream, so keep it in a file when that is needed
+    var needsMetadata = config.timemarks.some(function(t) { return ('' + t).match(/^[\d.]+%$/); }) ||
+      (!fixedSize! && /%[whr]/.test(config.filename || ''));
+    var usesTempFile = input.isStream && needsMetadata;
+    var tempReady: Promise<unknown> = Promise.resolve();
+
+    if (usesTempFile) {
+      input.isStream = false;
+      tempReady = tempFiles.acquire(input);
+    }
+
+    // The command itself uses the file after this
+    function releaseTempFile() {
+      if (usesTempFile) {
+        usesTempFile = false;
+        tempFiles.release(input);
+      }
+    }
+
     flow.waterfall([
+      function waitForTempFile(next) {
+        if (usesTempFile) {
+          tempReady.then(function() { next(); }, function(err) {
+            err.message = 'Input stream error: ' + err.message;
+            next(err);
+          });
+        } else {
+          next();
+        }
+      },
+
       // Compute percent timemarks if any
       function computeTimemarks(next) {
         if (config.timemarks.some(function(t) { return ('' + t).match(/^[\d.]+%$/); })) {
-          if (typeof source !== 'string') {
-            return next(new Error('Cannot compute screenshot timemarks with an input stream, please specify fixed timemarks'));
-          }
-
           getMetadata(function(err, meta) {
             if (err) {
               next(err);
@@ -242,7 +270,7 @@ export = function(proto: Command) {
       function replaceFilenameTokens(pattern, next) {
         if (pattern.match(/%[bf]/)) {
           if (typeof source !== 'string') {
-            return next(new Error('Cannot replace %f or %b when using an input stream'));
+            return next(new Error('Cannot replace %f or %b when the input is not a file'));
           }
 
           pattern = pattern
@@ -335,6 +363,7 @@ export = function(proto: Command) {
       }
     ], function runCommand(err, filenames) {
       if (err) {
+        releaseTempFile();
         return self.emit('error', err);
       }
 
@@ -395,6 +424,7 @@ export = function(proto: Command) {
 
       self.complexFilter(filters);
       self.run();
+      releaseTempFile();
     });
 
     return this;

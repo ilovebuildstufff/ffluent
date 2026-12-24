@@ -22,7 +22,7 @@ declare namespace Ffmpeg {
         preset?: string | undefined;
         stdoutLines?: number | undefined;
         timeout?: number | undefined;
-        source?: string | stream.Readable | undefined;
+        source?: InputSource | undefined;
         cwd?: string | undefined;
     }
 
@@ -31,6 +31,14 @@ declare namespace Ffmpeg {
         inputs?: string | string[] | undefined;
         outputs?: string | string[] | undefined;
         options?: any | string | any[] | undefined;
+    }
+
+    /** File path, readable stream, or the data itself, such as a Buffer */
+    type InputSource = string | stream.Readable | NodeJS.ArrayBufferView | ArrayBuffer;
+
+    interface ToBufferOptions {
+        /** Stops ffmpeg when aborted, the promise is then rejected with the reason of the signal */
+        signal?: AbortSignal | undefined;
     }
 
     interface RunOptions {
@@ -229,12 +237,12 @@ declare namespace Ffmpeg {
 
     class FfmpegCommand extends events.EventEmitter {
         constructor(options?: FfmpegCommandOptions);
-        constructor(input?: string | stream.Readable, options?: FfmpegCommandOptions);
+        constructor(input?: InputSource, options?: FfmpegCommandOptions);
 
         // options/inputs
-        mergeAdd(source: string | stream.Readable): FfmpegCommand;
-        addInput(source: string | stream.Readable): FfmpegCommand;
-        input(source: string | stream.Readable): FfmpegCommand;
+        mergeAdd(source: InputSource): FfmpegCommand;
+        addInput(source: InputSource): FfmpegCommand;
+        input(source: InputSource): FfmpegCommand;
         withInputFormat(format: string): FfmpegCommand;
         inputFormat(format: string): FfmpegCommand;
         fromFormat(format: string): FfmpegCommand;
@@ -522,13 +530,15 @@ declare namespace Ffmpeg {
         exec(options: RunOptions): Promise<RunResult>;
         execute(): FfmpegCommand;
         execute(options: RunOptions): Promise<RunResult>;
+        /** Runs ffmpeg and resolves with the output. Set the format first, for example with format('mp4'). */
+        toBuffer(options?: ToBufferOptions): Promise<Buffer>;
     }
 
-    function ffprobe(file: string, callback: (err: any, data: FfprobeData) => void): void;
-    function ffprobe(file: string, index: number, callback: (err: any, data: FfprobeData) => void): void;
-    function ffprobe(file: string, options: string[], callback: (err: any, data: FfprobeData) => void): void; // tslint:disable-line unified-signatures
+    function ffprobe(file: InputSource, callback: (err: any, data: FfprobeData) => void): void;
+    function ffprobe(file: InputSource, index: number, callback: (err: any, data: FfprobeData) => void): void;
+    function ffprobe(file: InputSource, options: string[], callback: (err: any, data: FfprobeData) => void): void; // tslint:disable-line unified-signatures
     function ffprobe(
-        file: string,
+        file: InputSource,
         index: number,
         options: string[],
         callback: (err: any, data: FfprobeData) => void,
@@ -537,6 +547,6 @@ declare namespace Ffmpeg {
 /** Lets the name of the function also be used as the type of a command */
 interface Ffmpeg extends Ffmpeg.FfmpegCommand {}
 declare function Ffmpeg(options?: Ffmpeg.FfmpegCommandOptions): Ffmpeg.FfmpegCommand;
-declare function Ffmpeg(input?: string | stream.Readable, options?: Ffmpeg.FfmpegCommandOptions): Ffmpeg.FfmpegCommand;
+declare function Ffmpeg(input?: Ffmpeg.InputSource, options?: Ffmpeg.FfmpegCommandOptions): Ffmpeg.FfmpegCommand;
 
 export = Ffmpeg;

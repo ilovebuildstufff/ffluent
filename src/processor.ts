@@ -1,6 +1,6 @@
 import type { Readable, Writable } from 'stream';
 import type Ffmpeg = require('../index');
-import type { Callback, Command, DoneCallback, FfmpegError, LinesRing } from './types';
+import type { Callback, Command, DoneCallback, FfmpegError, Input, LinesRing, Output } from './types';
 
 type StreamError = Error & { inputStreamError?: Error; outputStreamError?: Error };
 import { spawn, type ChildProcess } from 'child_process';
@@ -8,6 +8,8 @@ import path = require('path');
 import fs = require('fs');
 import { finished } from 'stream';
 import flow = require('./flow');
+import mp4Stream = require('./mp4-stream');
+import tempFiles = require('./temp-files');
 import utils = require('./utils');
 
 /*
@@ -41,6 +43,20 @@ function withoutVsync(args: any[]) {
   return args.filter(function(arg, i) {
     return arg !== '-vsync' && args[i - 1] !== '-vsync';
   });
+}
+
+
+// MP4 and similar formats can only be written to a stream in fragments.  delay_moov keeps sound and picture in sync.
+var fragmentFormats = ['mp4', 'mov', 'ipod', '3gp', '3g2', 'psp', 'f4v'];
+
+function fragmentOptions(output: Output) {
+  var options = output.options.get().map(String);
+  var isMp4 = fragmentFormats.indexOf(options[options.lastIndexOf('-f') + 1]) !== -1;
+  var isSet = options.some(function(option, i) {
+    return options[i - 1] === '-movflags' && /frag|empty_moov/.test(option);
+  });
+
+  return isMp4 && !isSet ? ['-movflags', '+frag_keyframe+empty_moov+delay_moov'] : [];
 }
 
 
@@ -258,7 +274,7 @@ export = function(proto: Command) {
     return ([] as any[]).concat(
         // Inputs and input options
         this._inputs.reduce(function(args: any[], input) {
-          var source = (typeof input.source === 'string') ? input.source : 'pipe:0';
+          var source = input.temp?.path || (typeof input.source === 'string' ? input.source : 'pipe:0');
 
           // For each input, add input options, then '-i <source>'
           return args.concat(
@@ -298,6 +314,7 @@ export = function(proto: Command) {
             videoFilters.length ? ['-filter:v', videoFilters.join(',')] : [],
             fpsMode ? ['-fps_mode', fpsMode] : [],
             clean(output.options.get()),
+            typeof output.target === 'object' ? fragmentOptions(output) : [],
             outputArg
           );
         }, [])
@@ -480,6 +497,36 @@ export = function(proto: Command) {
 
 
   /**
+   * Run ffmpeg and get the output as a Buffer
+   *
+   * ffmpeg writes to a temporary file, so this also works for formats that can't be written to a stream.
+   *
+   * @method FfmpegCommand#toBuffer
+   * @category Processing
+   *
+   * @param {Object} [options] promise options
+   * @param {AbortSignal} [options.signal] stops ffmpeg when aborted, and rejects with the reason of the signal
+   * @return {Promise<Buffer>}
+   */
+  proto.toBuffer = async function(this: Command, options?: Ffmpeg.ToBufferOptions) {
+    if ('target' in this._currentOutput || !this._currentOutput.options.find('-f')) {
+      throw new Error('No output format specified, set one with format() before toBuffer()');
+    }
+
+    var dir = await tempFiles.createDir();
+
+    try {
+      var file = path.join(dir, 'output');
+      this.output(file);
+      await this.run({ signal: options?.signal });
+      return await fs.promises.readFile(file);
+    } finally {
+      tempFiles.removeDir(dir);
+    }
+  };
+
+
+  /**
    * Start a command
    *
    * @param {FfmpegCommand} self
@@ -507,9 +554,19 @@ export = function(proto: Command) {
 
     // Get input stream if any
     var streamInput = self._inputs.filter(function(input) {
-      return typeof input.source !== 'string';
+      return input.isStream;
     })[0];
     var inputStream = streamInput && streamInput.source as Readable;
+
+    // Data from memory is in temporary files until ffmpeg has stopped
+    var tempInputs = self._inputs.filter(function(input) {
+      return input.temp || utils.isData(input.source);
+    });
+    var tempReady = Promise.all(tempInputs.map(tempFiles.acquire));
+
+    function releaseTempInputs() {
+      tempInputs.splice(0).forEach(tempFiles.release);
+    }
 
     // The process, until it has stopped
     var running: ChildProcess | undefined;
@@ -558,6 +615,10 @@ export = function(proto: Command) {
           result = { stdout: stdout!, stderr: stderr! };
         }
 
+        if (!running) {
+          releaseTempInputs();
+        }
+
         settleWhenDone();
 
         if (!err) {
@@ -574,7 +635,18 @@ export = function(proto: Command) {
       utils.killProcess(ffmpegProc, settle ? 'SIGKILL' : killSignal);
     }
 
-    self._prepare(function(err, args) {
+    // Without data from memory, this is not later than it has always been
+    if (tempInputs.length) {
+      tempReady.then(function() {
+        if (!ended) {
+          self._prepare(runFfmpeg);
+        }
+      }, emitEnd);
+    } else {
+      self._prepare(runFfmpeg);
+    }
+
+    function runFfmpeg(err: Error | null, args: string[]) {
       if (ended) {
         // Cancelled before ffmpeg was started
         return;
@@ -607,12 +679,14 @@ export = function(proto: Command) {
               stop(ffmpegProc);
             });
 
-            inputStream.resume();
-            inputStream.pipe(ffmpegProc.stdin!);
-
             // Set stdin error handler on ffmpeg (prevents nodejs catching the error, but
             // ffmpeg will fail anyway, so no need to actually handle anything)
             ffmpegProc.stdin!.on('error', function() {});
+
+            mp4Stream.pipe(inputStream, ffmpegProc.stdin!, function(err) {
+              emitEnd(err);
+              stop(ffmpegProc);
+            });
           }
 
           // Setup timeout if requested
@@ -686,6 +760,7 @@ export = function(proto: Command) {
           delete self.ffmpegProc;
           stopped = running;
           running = undefined;
+          releaseTempInputs();
 
           if (ended) {
             // The error was already sent, but the promise was waiting for the process
@@ -754,7 +829,7 @@ export = function(proto: Command) {
           }
         }
       );
-    });
+    }
 
     return function cancel() {
       // The reason can be anything, even null

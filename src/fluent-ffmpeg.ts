@@ -1,5 +1,4 @@
 import util = require('util');
-import type { Readable } from 'stream';
 import type Ffmpeg = require('../index');
 import type { Command, Output } from './types';
 import { EventEmitter } from 'events';
@@ -19,8 +18,8 @@ import addRecipes = require('./recipes');
 
 // Can be called with or without 'new'
 interface FfmpegCommandConstructor extends Omit<typeof Ffmpeg, 'FfmpegCommand'> {
-  (input?: string | Readable | Ffmpeg.FfmpegCommandOptions, options?: Ffmpeg.FfmpegCommandOptions): Command;
-  new(input?: string | Readable | Ffmpeg.FfmpegCommandOptions, options?: Ffmpeg.FfmpegCommandOptions): Command;
+  (input?: Ffmpeg.InputSource | Ffmpeg.FfmpegCommandOptions, options?: Ffmpeg.FfmpegCommandOptions): Command;
+  new(input?: Ffmpeg.InputSource | Ffmpeg.FfmpegCommandOptions, options?: Ffmpeg.FfmpegCommandOptions): Command;
   prototype: Command;
   FfmpegCommand: FfmpegCommandConstructor;
 }
@@ -34,7 +33,7 @@ interface FfmpegCommandConstructor extends Omit<typeof Ffmpeg, 'FfmpegCommand'> 
  * addInput method).
  *
  * @constructor
- * @param {String|ReadableStream} [input] input file path or readable stream
+ * @param {String|ReadableStream|Uint8Array|ArrayBuffer} [input] input file path, readable stream, or a Buffer with the data
  * @param {Object} [options] command options
  * @param {Object} [options.logger=<no logging>] logger object with 'error', 'warning', 'info' and 'debug' methods
  * @param {Number} [options.niceness=0] ffmpeg process niceness, ignored on Windows
@@ -53,7 +52,7 @@ var FfmpegCommand: FfmpegCommandConstructor = function(this: Command | void, inp
 
   (EventEmitter as any).call(this);
 
-  if (typeof input === 'object' && !('readable' in input)) {
+  if (typeof input === 'object' && !('readable' in input) && !utils.isData(input)) {
     // Options object passed directly
     options = input;
   } else {
@@ -234,7 +233,7 @@ FfmpegCommand.getAvailableEncoders = function(callback: Ffmpeg.EncodersCallback)
 
 addFfprobe(FfmpegCommand.prototype);
 
-FfmpegCommand.ffprobe = function(file: string, ...args: any[]) {
+FfmpegCommand.ffprobe = function(file: Ffmpeg.InputSource, ...args: any[]) {
   var instance = new FfmpegCommand(file);
   (instance.ffprobe as (...args: any[]) => void)(...args);
 };

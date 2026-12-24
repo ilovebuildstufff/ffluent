@@ -13,6 +13,7 @@ await ffmpeg('in.mp4').size('640x?').run({ to: 'out.mp4' });
 - **Works with current ffmpeg.** With ffmpeg 9.1, fluent-ffmpeg 2.1.3 recognises none of the 585 filters and rejects
   inputs such as `lavfi`. ffluent recognises them all. It also replaces the `-vsync` option, which ffmpeg 9.1 no longer has.
 - **Promises and cancelling.** Wait for a command with `await`, stop it with an `AbortSignal`.
+- **Works with memory and streams.** Use a Buffer as input or output, and MP4 files from and to streams.
 - **Errors that say what went wrong**, not only `Conversion failed!`.
 - **Types included**, for both `import` and `require`.
 - **No dependencies.**
@@ -77,6 +78,16 @@ ffmpeg('in.mp4')
 ```
 
 You can also combine them: `run({ to })` still emits `progress` and the other events.
+
+### With data in memory
+
+An input can be a `Buffer`, and `toBuffer()` gives you the output as one:
+
+```js
+const data = await ffmpeg(upload).size('640x?').format('mp4').toBuffer();
+```
+
+ffluent uses temporary files for this, and removes them when ffmpeg has stopped.
 
 ### Cancelling
 

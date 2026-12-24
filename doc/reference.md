@@ -21,7 +21,7 @@ var ffmpeg = require('ffluent');
 var command = ffmpeg();
 ```
 
-You may pass an input file name or readable stream, a configuration object, or both to the constructor.
+You may pass an input file name, a readable stream or a Buffer, a configuration object, or both to the constructor.
 
 ```js
 var command = ffmpeg('/path/to/file.avi');
@@ -31,7 +31,7 @@ var command = ffmpeg('/path/to/file.avi', { option: "value", ... });
 ```
 
 The following options are available:
-* `source`: input file name or readable stream (ignored if an input file is passed to the constructor)
+* `source`: input file name, readable stream or Buffer (ignored if an input file is passed to the constructor)
 * `timeout`: ffmpeg timeout in seconds (defaults to no timeout)
 * `preset` or `presets`: directory to load module presets from (defaults to the presets that come with ffluent)
 * `niceness` or `priority`: ffmpeg niceness value, between -20 and 20; ignored on Windows platforms (defaults to 0)
@@ -57,7 +57,10 @@ These apply to all commands, also when you call them on a single command.
 You can add any number of inputs to an Ffmpeg command.  An input can be:
 * a file name (eg. `/path/to/file.avi`);
 * an image pattern (eg. `/path/to/frame%03d.png`);
-* a readable stream; only one input stream may be used for a command, but you can use both an input stream and one or several file names.
+* a readable stream; only one input stream may be used for a command, but you can use both an input stream and one or several file names;
+* a `Buffer`, another typed array or an `ArrayBuffer` with the data.  You can use any number of these.  ffluent writes them to temporary files, which it removes when ffmpeg has stopped.
+
+ffmpeg can't go back in a stream, but MP4 and MOV files often have their index at the end.  When ffluent finds such a file in an input stream, it first receives all of it into a temporary file.  Everything else goes to ffmpeg as it comes.
 
 ```js
 // Note that all ffluent methods are chainable
@@ -809,6 +812,7 @@ The `progress` event is emitted every time ffmpeg reports progress information. 
 
 Note that `percent` can be (very) inaccurate, as the only progress information ffluent gets from ffmpeg is the total number of frames written (and the corresponding duration).  To estimate percentage, ffluent has to guess what the total output duration will be, and uses the first input added to the command to do so.  In particular:
 * percentage is not available when using an input stream
+* `duration()`, `seekInput()`, `seek()` and the `-t`, `-to` and `-ss` options are taken into account when there is only one input
 * percentage may be wrong when using multiple inputs with different durations and the first one is not the longest
 
 ```js
@@ -931,6 +935,8 @@ ffstream.on('data', function(chunk) {
 });
 ```
 
+MP4, MOV and similar formats can normally not be written to a stream.  For these, ffluent adds `-movflags +frag_keyframe+empty_moov+delay_moov`, unless you set your own fragment options.  Browsers and most players can play such a file.  Use a file or [`toBuffer()`](#tobufferoptions-get-the-output-as-a-buffer) if you need a normal one.
+
 Note: the `pipe()` method is actually syntactic sugar for calling both `output()` and `run()`.
 
 #### run(): start processing
@@ -988,6 +994,21 @@ Events are still emitted, but you don't need an `error` listener.
 
 `screenshots()` and `mergeToFile()` have no promise form.  Use `once()` from `node:events` to wait for their `end` event.
 
+#### toBuffer([options]): get the output as a Buffer
+
+Starts processing and returns a promise for a `Buffer` with the output.  Set the format first, because there is no file name to get it from.
+
+```js
+const data = await ffmpeg(upload)
+  .size('320x240')
+  .format('mp4')
+  .toBuffer();
+```
+
+ffmpeg writes to a temporary file, so this works with every format that has a single output file.  The whole output has to fit in memory.
+
+The `signal` option and the errors are the same as for [`run(options)`](#runoptions-start-processing-and-return-a-promise).
+
 #### mergeToFile(filename): concatenate multiple inputs
 
 **Aliases**: `concat()`, `concatenate()`.
@@ -1013,7 +1034,7 @@ ffmpeg('/path/to/part1.avi')
 
 Use the `screenshots` method to extract one or several thumbnails and save them as PNG files.  There are a few caveats with this implementation, though:
 
-* It will not work on input streams.
+* With an input stream, `count`, percentages and the size tokens in `filename` need the whole video first, so ffluent receives all of it into a temporary file.  Don't use these with a live stream.
 * Progress information reported by the `progress` event is not accurate.
 * It doesn't interract well with filters.  In particular, don't use the `size()` method to resize thumbnails, use the `size` option instead.
 
@@ -1117,7 +1138,7 @@ setTimeout(function() {
 
 ### Reading video metadata
 
-You can read metadata from any valid ffmpeg input file with the modules `ffprobe` method.
+You can read metadata from any valid ffmpeg input file, or a Buffer with its data, with the modules `ffprobe` method.
 
 ```js
 ffmpeg.ffprobe('/path/to/file.avi', function(err, metadata) {

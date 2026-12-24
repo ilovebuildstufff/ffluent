@@ -25,7 +25,10 @@ export interface ArgList {
 }
 
 export interface Input {
-  source: string | Readable;
+  // An ArrayBuffer is turned into a Uint8Array
+  source: string | Readable | NodeJS.ArrayBufferView;
+  // File with the data of 'source', while something uses it
+  temp?: { users: number; ready: Promise<string>; path?: string; dir?: string };
   isFile: boolean;
   isStream: boolean;
   options: ArgList;

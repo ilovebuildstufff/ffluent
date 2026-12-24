@@ -34,6 +34,13 @@ async function promises(signal: AbortSignal) {
 }
 promises(new AbortController().signal);
 
+async function memory(download: ArrayBuffer): Promise<Buffer> {
+  ffmpeg.ffprobe(Buffer.alloc(1), (err, data) => data.format.duration);
+  await ffmpeg(new Uint8Array(1)).input(download).run({ to: 'out.mp4' });
+  return ffmpeg({ source: Buffer.alloc(1) }).format('mp4').toBuffer({ signal: AbortSignal.timeout(1000) });
+}
+memory(new ArrayBuffer(1));
+
 ffmpeg.ffprobe('in.mp4', (err, data) => data.streams[0].codec_type);
 ffmpeg.getAvailableFilters((err, filters) => filters.anull.multipleInputs === false);
 
