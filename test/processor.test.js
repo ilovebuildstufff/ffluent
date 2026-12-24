@@ -58,6 +58,7 @@ var isWindows = process.platform === 'win32';
 describe('Processor', function() {
   // check prerequisites once before all tests
   before(function prerequisites(done) {
+    this.timeout(30000); // the first start of ffmpeg can be slow on Windows
     // check for ffmpeg installation
     this.testdir = path.join(__dirname, 'assets');
     this.testfileName = 'testvideo-43.avi';

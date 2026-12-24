@@ -13,6 +13,7 @@ var Ffmpeg = require('../index'),
 
 describe('Metadata', function() {
   before(function(done) {
+    this.timeout(30000); // the first start of ffmpeg can be slow on Windows
     // check for ffmpeg installation
     this.testfile = path.join(__dirname, 'assets', 'testvideo-43.avi');
 

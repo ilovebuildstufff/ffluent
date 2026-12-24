@@ -30,6 +30,7 @@ Ffmpeg.prototype._test_getSizeFilters = function() {
 
 describe('Command', function() {
   before(function(done) {
+    this.timeout(30000); // the first start of ffmpeg can be slow on Windows
     // check for ffmpeg installation
     this.testfile = path.join(__dirname, 'assets', 'testvideo-43.avi');
     this.testfilewide = path.join(__dirname, 'assets', 'testvideo-169.avi');
